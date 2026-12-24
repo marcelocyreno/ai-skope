@@ -5,6 +5,7 @@
 package store
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"embed"
@@ -91,13 +92,62 @@ func (db *DB) HasFTS() bool { return db.hasFTS }
 // Close closes the database.
 func (db *DB) Close() error { return db.sql.Close() }
 
+// migrate brings the schema up to date. Two processes can open a new database
+// at once (the server starting, and a CLI command beside it), so each looks
+// first and, only if something is missing, takes the write lock and looks
+// again: whoever was second finds the work done.
 func (db *DB) migrate() error {
-	if _, err := db.sql.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {
-		return err
-	}
-	entries, err := migrationFS.ReadDir("migrations")
+	names, err := migrationNames()
 	if err != nil {
 		return err
+	}
+	ctx := context.Background()
+	conn, err := db.connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	if todo, err := pending(ctx, conn, names); err == nil && len(todo) == 0 {
+		return nil
+	}
+	// IMMEDIATE waits for the lock here. A plain BEGIN would let both read,
+	// and fail the second at its first write.
+	if _, err := conn.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
+		return err
+	}
+	done, err := applyPending(ctx, conn, names)
+	if err == nil {
+		_, err = conn.ExecContext(ctx, `COMMIT`)
+	}
+	if err != nil {
+		_, _ = conn.ExecContext(ctx, `ROLLBACK`)
+		return err
+	}
+	for _, name := range done {
+		slog.Info("applied migration", "name", name)
+	}
+	return nil
+}
+
+// connect opens the connection, which is also when a new file is switched to
+// WAL. SQLite refuses that at once if another process holds the file, without
+// the wait busy_timeout gives everything else, so the wait is here.
+func (db *DB) connect(ctx context.Context) (*sql.Conn, error) {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conn, err := db.sql.Conn(ctx)
+		if err == nil || !strings.Contains(err.Error(), "SQLITE_BUSY") || time.Now().After(deadline) {
+			return conn, err
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func migrationNames() ([]string, error) {
+	entries, err := migrationFS.ReadDir("migrations")
+	if err != nil {
+		return nil, err
 	}
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
@@ -106,37 +156,46 @@ func (db *DB) migrate() error {
 		}
 	}
 	sort.Strings(names)
+	return names, nil
+}
+
+// pending lists the migrations not applied yet. It fails on a database that
+// has never had one, which has no table to look in.
+func pending(ctx context.Context, conn *sql.Conn, names []string) ([]string, error) {
+	var out []string
 	for _, name := range names {
 		var seen string
-		err := db.sql.QueryRow(`SELECT name FROM schema_migrations WHERE name = ?`, name).Scan(&seen)
-		if err == nil {
-			continue
+		err := conn.QueryRowContext(ctx, `SELECT name FROM schema_migrations WHERE name = ?`, name).Scan(&seen)
+		if errors.Is(err, sql.ErrNoRows) {
+			out = append(out, name)
+		} else if err != nil {
+			return nil, err
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
+	}
+	return out, nil
+}
+
+func applyPending(ctx context.Context, conn *sql.Conn, names []string) ([]string, error) {
+	if _, err := conn.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)`); err != nil {
+		return nil, err
+	}
+	todo, err := pending(ctx, conn, names)
+	if err != nil {
+		return nil, err
+	}
+	for _, name := range todo {
 		body, err := migrationFS.ReadFile("migrations/" + name)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		tx, err := db.sql.Begin()
-		if err != nil {
-			return err
+		if _, err := conn.ExecContext(ctx, string(body)); err != nil {
+			return nil, fmt.Errorf("migration %s: %w", name, err)
 		}
-		if _, err := tx.Exec(string(body)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("migration %s: %w", name, err)
+		if _, err := conn.ExecContext(ctx, `INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)`, name, Now()); err != nil {
+			return nil, err
 		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)`, name, Now()); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
-			return err
-		}
-		slog.Info("applied migration", "name", name)
 	}
-	return nil
+	return todo, nil
 }
 
 // initFTS creates the full-text index. FTS5 is compiled into the driver, but
