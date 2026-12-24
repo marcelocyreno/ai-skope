@@ -29,6 +29,8 @@ the existing users. Going public is the only listing decision left.
 | `v0.1.0` | 5 September 2026 | four archives + `checksums.txt` | cask written |
 | `v0.1.1` | 10 September 2026 | four archives + `checksums.txt` | **never written** |
 | `v0.1.2` | 16 September 2026 | four archives + `checksums.txt` | written by hand |
+| `v0.1.3` | 21 September 2026 | four archives + `checksums.txt` | written by `task release` |
+| `v0.1.4` | 24 December 2026 | four archives + `checksums.txt` | written by `task release` |
 
 Both workflows failed *after* publishing the release: goreleaser could not
 write the cask, `401 Bad credentials` against `marcelocyreno/homebrew-tap`. The
@@ -189,7 +191,7 @@ extension only ever creates one.
       and the settings frames predate the answer-length control and the moved
       right-click toggle.
 - [ ] Uploaded and submitted
-- [ ] `v0.1.3` tagged and the server released
+- [x] `v0.1.3` tagged and the server released — 21 September 2026
 
 `internal/files` carries a separate, unrelated flake worth an issue of its
 own: `TestIndexerIndexesAndPrunes` fails when two index passes of the same
@@ -225,7 +227,10 @@ and the review should be the quick kind.
 - [x] Package built — `store/ai-skope-0.1.4.zip`, manifest at the root, no
       source maps
 - [ ] Uploaded and submitted, with the five screenshots replaced
-- [ ] `v0.1.4` tagged and the server released
+- [x] `v0.1.4` tagged, server released, tap updated — 24 December 2026. The
+      release workflow the tag starts was cancelled first: without the tap
+      token it publishes the release and then fails on the cask, and
+      `task release` cannot upload over what it left.
 
 ### If review pushes back
 
