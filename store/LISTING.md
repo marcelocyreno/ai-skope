@@ -21,8 +21,8 @@ around 80 KB.
 
 Before each upload, confirm in `extension/manifest.json`:
 
-- `version` is higher than the one the store already has — 0.1.0 is live,
-  the next upload is **0.1.1**
+- `version` is higher than the one the store already has — its Package tab
+  says which; the next upload is **0.1.4**
 - `homepage_url` points at a page that exists
 
 ---

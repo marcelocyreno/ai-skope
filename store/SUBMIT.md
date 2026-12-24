@@ -1,6 +1,6 @@
 # Chrome Web Store — where this stands
 
-**Last updated: 20 September 2026.** Pick this up cold: everything below is
+**Last updated: 24 December 2026.** Pick this up cold: everything below is
 either done, or a step you can do in one sitting.
 
 `LISTING.md` holds the text to paste, field by field, in the order the
@@ -198,6 +198,34 @@ folder land in the same millisecond. `IndexFolder` stamps rows with
 `WHERE indexed_at < started` (`store/files.go:99`), so a pass that begins in
 the same millisecond as the previous one prunes nothing. Real folders take
 longer than a millisecond to walk, which is why only the test sees it.
+
+### Next: 0.1.4
+
+`v0.1.3` is cut and tagged, so the next package and the next server tag are
+both **0.1.4**. What a reader of the listing would notice:
+
+- Images can be pasted into a question
+- Code in answers is coloured
+- The pane and the settings page redrawn for contrast, layout and type, with
+  bundled fonts; settings simplified
+- A new icon, a reticle on a graphite tile
+- Server: images, resumed sessions and model aliases
+
+`manifest.json` asks for nothing new, so the seven justifications still hold
+and the review should be the quick kind.
+
+- [x] Version bumped to 0.1.4 in all three files — 24 December 2026
+- [x] **The two end-to-end tests that blocked 0.1.2 and 0.1.3 pass**, with the
+      other 42 — 24 December 2026
+- [x] Colouring YAML no longer rereads a long run of spaces from each of them.
+      It failed CI on Node 22 and passed on Node 26, so a green run on a
+      newer Node says nothing about this one.
+- [x] Screenshots recaptured — all six, so the "save note" button and the
+      Notes tab are gone from the listing once these are uploaded
+- [x] Package built — `store/ai-skope-0.1.4.zip`, manifest at the root, no
+      source maps
+- [ ] Uploaded and submitted, with the five screenshots replaced
+- [ ] `v0.1.4` tagged and the server released
 
 ### If review pushes back
 
