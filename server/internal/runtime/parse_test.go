@@ -35,6 +35,7 @@ func TestParseVersionRejectsWhatIsNotAVersion(t *testing.T) {
 		"omp/18.1.6":      "omp/18.1.6",
 		"v0.152.1":        "0.152.1",
 		"codex-cli 1.2.3": "1.2.3",
+		"\x1b[1mopencode\x1b[0m \x1b[2mv\x1b[0m\x1b[1m2.2.7\x1b[0m": "2.2.7",
 	} {
 		if got := parseVersion(in); got != want {
 			t.Errorf("parseVersion(%q) = %q, want %q", in, got, want)

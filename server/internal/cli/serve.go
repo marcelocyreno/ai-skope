@@ -245,6 +245,7 @@ func purge(db *store.DB) {
 	if n, err := db.PurgeNotes(cutoff); err == nil && n > 0 {
 		slog.Info("purged notes", "count", n)
 	}
+	chat.SweepAttachments(db)
 }
 
 func cmdStop() error {

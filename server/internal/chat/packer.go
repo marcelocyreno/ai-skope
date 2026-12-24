@@ -4,6 +4,7 @@ package chat
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -34,6 +35,10 @@ type Input struct {
 	// scale. Zero means the panel said nothing, which is the same as the
 	// neutral stop.
 	Conciseness int
+
+	// Earlier is the conversation so far, oldest first. It is set only when
+	// the agent has no session of its own to remember it by.
+	Earlier []store.Message
 }
 
 // ConcisenessNormal is the neutral stop on the composer's 1–5 scale: it adds
@@ -82,6 +87,8 @@ func priority(t string) int {
 		return 0
 	case store.ContextElement:
 		return 1
+	case store.ContextImage:
+		return 1
 	case store.ContextText:
 		return 2
 	case store.ContextPage:
@@ -125,6 +132,8 @@ func Pack(guard *files.Guard, in Input) Packed {
 	if !in.InlineHits {
 		sb.WriteString(renderHints(in.Hits))
 	}
+
+	sb.WriteString(renderEarlier(in.Earlier, budget/3))
 
 	remaining := budget - len(in.Question) - sb.Len()
 	if remaining < 0 {
@@ -187,6 +196,45 @@ func renderFolders(in Input) string {
 	}
 	sb.WriteString("Search, list and read these folders with your tools whenever the question concerns them or the material below is not enough. Never modify anything.\n")
 	return sb.String()
+}
+
+// renderEarlier replays the conversation for an agent that was not there for
+// it: the user switched runtimes, or this one keeps no sessions. The newest
+// turns are kept when not everything fits, since a follow-up is about those.
+func renderEarlier(msgs []store.Message, limit int) string {
+	var turns []string
+	used := 0
+	for i := len(msgs) - 1; i >= 0; i-- {
+		m := msgs[i]
+		if m.Text == "" {
+			continue // a turn that failed said nothing
+		}
+		who := "User"
+		if m.Role == "assistant" {
+			who = "You"
+		}
+		body, cut := clip(m.Text, limit-used)
+		if body == "" {
+			break
+		}
+		if cut {
+			body += " (truncated)"
+		}
+		turn := fmt.Sprintf("%s: %s\n", who, body)
+		if hasImages(m.Context) {
+			turn += "(with an image that is not attached any more)\n"
+		}
+		turns = append(turns, turn)
+		used += len(turn)
+		if cut || used >= limit {
+			break
+		}
+	}
+	if len(turns) == 0 {
+		return ""
+	}
+	slices.Reverse(turns)
+	return "\n## Earlier in this conversation\n" + strings.Join(turns, "")
 }
 
 // renderHints lists the index's best matches as places to start.
@@ -263,6 +311,19 @@ func renderItem(guard *files.Guard, it store.ContextItem, share int) (string, st
 			if cut {
 				sb.WriteString("(truncated)\n")
 			}
+		}
+		return sb.String(), ""
+
+	case store.ContextImage:
+		title := it.Title
+		if title == "" {
+			title = "Image"
+		}
+		fmt.Fprintf(&sb, "## %s\nThe question refers to it as [%s].\n", title, title)
+		if it.Path != "" {
+			fmt.Fprintf(&sb, "It is the file %s. Open it to see it before you answer.\n", it.Path)
+		} else {
+			sb.WriteString("It is attached to this message.\n")
 		}
 		return sb.String(), ""
 

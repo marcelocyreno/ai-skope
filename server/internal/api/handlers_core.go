@@ -71,7 +71,7 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"apiVersion":      version.APIVersion,
 		"version":         version.Version,
-		"features":        []string{"chat", "files", "notes", "providers", "runtimes", "events"},
+		"features":        []string{"chat", "files", "notes", "providers", "runtimes", "events", "images"},
 		"providerKinds":   kinds,
 		"maxFileBytes":    s.Cfg.MaxFileBytes,
 		"maxContextBytes": s.Cfg.MaxContextBytes,

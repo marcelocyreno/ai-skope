@@ -8,12 +8,12 @@ import (
 )
 
 const chatCols = `id, title, url, host, page_title, favicon, runtime, variant, provider, model,
-	effort, agent_session, created_at, updated_at, deleted_at`
+	effort, agent_session, session_dir, created_at, updated_at, deleted_at`
 
 func scanChat(sc interface{ Scan(...any) error }) (Chat, error) {
 	var c Chat
 	err := sc.Scan(&c.ID, &c.Title, &c.URL, &c.Host, &c.PageTitle, &c.Favicon, &c.Runtime, &c.Variant,
-		&c.Provider, &c.Model, &c.Effort, &c.AgentSession, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt)
+		&c.Provider, &c.Model, &c.Effort, &c.AgentSession, &c.SessionDir, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt)
 	return c, err
 }
 
@@ -67,7 +67,7 @@ func (db *DB) Chats(f ChatFilter) ([]Chat, error) {
 	for rows.Next() {
 		var c Chat
 		err := rows.Scan(&c.ID, &c.Title, &c.URL, &c.Host, &c.PageTitle, &c.Favicon, &c.Runtime, &c.Variant,
-			&c.Provider, &c.Model, &c.Effort, &c.AgentSession, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt,
+			&c.Provider, &c.Model, &c.Effort, &c.AgentSession, &c.SessionDir, &c.CreatedAt, &c.UpdatedAt, &c.DeletedAt,
 			&c.MessageCount)
 		if err != nil {
 			return nil, err
@@ -94,18 +94,18 @@ func (db *DB) CreateChat(c Chat) (Chat, error) {
 	}
 	c.CreatedAt = Now()
 	c.UpdatedAt = c.CreatedAt
-	_, err := db.sql.Exec(`INSERT INTO chats (`+chatCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := db.sql.Exec(`INSERT INTO chats (`+chatCols+`) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		c.ID, c.Title, c.URL, c.Host, c.PageTitle, c.Favicon, c.Runtime, c.Variant, c.Provider,
-		c.Model, c.Effort, c.AgentSession, c.CreatedAt, c.UpdatedAt, 0)
+		c.Model, c.Effort, c.AgentSession, c.SessionDir, c.CreatedAt, c.UpdatedAt, 0)
 	return c, err
 }
 
 // UpdateChat patches the mutable fields of a conversation.
 func (db *DB) UpdateChat(c Chat) error {
 	_, err := db.sql.Exec(`UPDATE chats SET title=?, url=?, host=?, page_title=?, favicon=?, runtime=?,
-		variant=?, provider=?, model=?, effort=?, agent_session=?, updated_at=? WHERE id=?`,
+		variant=?, provider=?, model=?, effort=?, agent_session=?, session_dir=?, updated_at=? WHERE id=?`,
 		c.Title, c.URL, c.Host, c.PageTitle, c.Favicon, c.Runtime, c.Variant, c.Provider, c.Model,
-		c.Effort, c.AgentSession, Now(), c.ID)
+		c.Effort, c.AgentSession, c.SessionDir, Now(), c.ID)
 	return err
 }
 
@@ -121,10 +121,11 @@ func (db *DB) SetChatTitle(id, title string) error {
 	return err
 }
 
-// SetChatAgentSession records the agent's own session id, so the next turn
-// can resume the same conversation inside the runtime.
-func (db *DB) SetChatAgentSession(id, session string) error {
-	_, err := db.sql.Exec(`UPDATE chats SET agent_session = ? WHERE id = ?`, session, id)
+// SetChatAgentSession records the agent's own session id and where it was
+// started, so the next turn can resume the same conversation inside the
+// runtime — from the same place, which is what some of them look it up by.
+func (db *DB) SetChatAgentSession(id, session, dir string) error {
+	_, err := db.sql.Exec(`UPDATE chats SET agent_session = ?, session_dir = ? WHERE id = ?`, session, dir, id)
 	return err
 }
 
@@ -206,9 +207,9 @@ func (db *DB) AddMessage(m Message) (Message, error) {
 	}
 	for i := range m.Context {
 		it := m.Context[i]
-		if it.ID == "" {
-			it.ID = NewID()
-		}
+		// Always a new row. A retried message brings back the items of the one
+		// that failed, ids included, and reusing those refused the retry.
+		it.ID = NewID()
 		payload, err := json.Marshal(it)
 		if err != nil {
 			tx.Rollback()

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -36,12 +37,18 @@ func parseOpencodeModels(out []byte) []DiscoveredModel {
 }
 
 // parsePiModels reads `pi --list-models`: a whitespace-aligned table whose
-// first three columns are provider, model and context ("262.1K", "1M").
+// first three columns are provider, model and context ("262.1K", "1M"), and
+// whose last says whether the model takes images.
 func parsePiModels(out []byte) []DiscoveredModel {
 	var models []DiscoveredModel
+	imagesCol := -1
 	for _, line := range strings.Split(string(out), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 3 || fields[0] == "provider" {
+		if len(fields) < 3 {
+			continue
+		}
+		if fields[0] == "provider" {
+			imagesCol = slices.Index(fields, "images")
 			continue
 		}
 		provider, name := fields[0], fields[1]
@@ -54,20 +61,32 @@ func parsePiModels(out []byte) []DiscoveredModel {
 		}
 		models = append(models, DiscoveredModel{
 			Provider: provider,
-			Model:    store.Model{Name: name, Ctx: ctx},
+			Model:    store.Model{Name: name, Ctx: ctx, Images: column(fields, imagesCol)},
 		})
 	}
 	return models
+}
+
+// column reads a yes/no cell. Anything else, or no such column, is unknown.
+func column(fields []string, i int) string {
+	if i < 0 || i >= len(fields) {
+		return ""
+	}
+	if v := fields[i]; v == store.ImagesYes || v == store.ImagesNo {
+		return v
+	}
+	return ""
 }
 
 // parseOmpModels reads `omp models --json`.
 func parseOmpModels(out []byte) []DiscoveredModel {
 	var payload struct {
 		Models []struct {
-			Provider      string `json:"provider"`
-			ID            string `json:"id"`
-			Name          string `json:"name"`
-			ContextWindow int64  `json:"contextWindow"`
+			Provider      string   `json:"provider"`
+			ID            string   `json:"id"`
+			Name          string   `json:"name"`
+			ContextWindow int64    `json:"contextWindow"`
+			Input         []string `json:"input"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(out, &payload); err != nil {
@@ -82,9 +101,16 @@ func parseOmpModels(out []byte) []DiscoveredModel {
 		if m.Provider == "" || name == "" {
 			continue
 		}
+		images := ""
+		if len(m.Input) > 0 {
+			images = store.ImagesNo
+			if slices.Contains(m.Input, "image") {
+				images = store.ImagesYes
+			}
+		}
 		models = append(models, DiscoveredModel{
 			Provider: m.Provider,
-			Model:    store.Model{Name: name, Ctx: m.ContextWindow},
+			Model:    store.Model{Name: name, Ctx: m.ContextWindow, Images: images},
 		})
 	}
 	return models

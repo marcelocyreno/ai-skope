@@ -18,6 +18,9 @@ import (
 // before giving up on them.
 const abandonGrace = 1500 * time.Millisecond
 
+// Cancelled is the error of a turn the user stopped, which is not a failure.
+const Cancelled = "Cancelled."
+
 // maxLine caps one line of agent output. Anything longer is truncated rather
 // than buffered without bound.
 const maxLine = 4 << 20
@@ -177,7 +180,7 @@ func describeExit(err error, ctx context.Context, bin, stderr string) string {
 	case ctx.Err() == context.DeadlineExceeded:
 		return "The runtime took too long and was stopped."
 	case ctx.Err() == context.Canceled:
-		return "Cancelled."
+		return Cancelled
 	}
 	if stderr != "" {
 		return stderr

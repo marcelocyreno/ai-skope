@@ -308,6 +308,27 @@ func TestSpecArgs(t *testing.T) {
 	if !strings.Contains(joined, "--model z.ai/GLM 5.3") {
 		t.Errorf("opencode should address models as provider/model: %s", joined)
 	}
+	// opencode 2.x removed --variant; the effort is part of the model now.
+	joined = strings.Join(oc.Args(TurnRequest{Provider: "zai", Model: "glm", Effort: "Low"}), " ")
+	if !strings.Contains(joined, "--model zai/glm#low") || strings.Contains(joined, "--variant") {
+		t.Errorf("opencode effort: %s", joined)
+	}
+}
+
+func TestImagesOnTheCommandLine(t *testing.T) {
+	req := TurnRequest{Model: "m", Images: []string{"/x/a.png", "/x/b.png"}}
+	for id, want := range map[string]string{
+		"codex": "--image=/x/a.png --image=/x/b.png -", "opencode": "--file /x/a.png --file /x/b.png",
+		"pi": "@/x/a.png @/x/b.png", "omp": "@/x/a.png @/x/b.png",
+	} {
+		s, _ := SpecByID(id)
+		if got := strings.Join(s.Args(req), " "); !strings.HasSuffix(got, want) || s.Images != ImagesAttached {
+			t.Errorf("%s: %s", id, got)
+		}
+	}
+	if s := customSpec("custom:x", "x"); s.Images != ImagesNone || s.Resumes {
+		t.Error("an unknown command is not assumed to take images or resume sessions")
+	}
 }
 
 func TestWhichAgentsCanReadFilesThemselves(t *testing.T) {
@@ -408,7 +429,7 @@ func TestRuntimeAddedWhileRunningIsPickedUp(t *testing.T) {
 }
 
 // The effort level is handed straight to the agent's own flag — --effort,
-// model_reasoning_effort, --variant, --thinking — so an unknown one is not a
+// model_reasoning_effort, #variant, --thinking — so an unknown one is not a
 // preference but a turn that will fail.
 func TestCheckEffort(t *testing.T) {
 	db, err := store.OpenMemory()

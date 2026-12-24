@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -25,15 +26,16 @@ type Registry struct {
 	providers *provider.Registry
 	bus       *status.Bus
 
-	mu    sync.RWMutex
-	infos map[string]Info
+	mu       sync.RWMutex
+	infos    map[string]Info
+	resolved map[string]resolved // by runtime id
 	// key fingerprints the database state the cached infos were built from.
 	key string
 }
 
 // NewRegistry builds a runtime registry.
 func NewRegistry(db *store.DB, cfg config.Config, providers *provider.Registry, bus *status.Bus) *Registry {
-	return &Registry{db: db, cfg: cfg, providers: providers, bus: bus, infos: map[string]Info{}}
+	return &Registry{db: db, cfg: cfg, providers: providers, bus: bus, infos: map[string]Info{}, resolved: map[string]resolved{}}
 }
 
 // specs returns the built-in specs plus any custom commands the user configured.
@@ -79,7 +81,8 @@ func (r *Registry) Detect(ctx context.Context) []Info {
 	for _, s := range specs {
 		info := Info{
 			ID: s.ID, Name: s.Name, EffortLevels: s.EffortLevels,
-			UsesProvider: s.UsesProvider, Enabled: true, Status: StatusOffline,
+			UsesProvider: s.UsesProvider, Images: s.Images != ImagesNone,
+			Enabled: true, Status: StatusOffline,
 		}
 		if s.Group != "" {
 			info.Variants = groupMembers(specs, s.Group)
@@ -113,6 +116,9 @@ func (r *Registry) Detect(ctx context.Context) []Info {
 		} else {
 			info.Status = StatusOK
 			info.Version = parseVersion(string(out))
+			if info.Enabled && s.ResolveArgs != nil {
+				info.Resolved = r.resolveAliases(ctx, s, path, info.Version)
+			}
 			// Only worth asking a healthy agent, and only one that is going to
 			// be offered: this spawns a second process per runtime per probe.
 			//
@@ -234,16 +240,19 @@ func (r *Registry) SetEnabled(ctx context.Context, id string, enabled bool, comm
 
 // ModelOption is one selectable entry in the extension's model switcher.
 type ModelOption struct {
-	Runtime      string   `json:"runtime"`
-	RuntimeName  string   `json:"runtimeName"`
-	Group        string   `json:"group,omitempty"`
-	Provider     string   `json:"provider,omitempty"`
-	Model        string   `json:"model"`
+	Runtime     string `json:"runtime"`
+	RuntimeName string `json:"runtimeName"`
+	Group       string `json:"group,omitempty"`
+	Provider    string `json:"provider,omitempty"`
+	Model       string `json:"model"`
+	// Resolved is the full name an alias stands for, when the agent said.
+	Resolved     string   `json:"resolved,omitempty"`
 	Label        string   `json:"label"`
 	Ctx          int64    `json:"ctx,omitempty"`
 	Status       string   `json:"status"`
 	LatencyMS    int64    `json:"latencyMs,omitempty"`
 	EffortLevels []string `json:"effortLevels,omitempty"`
+	Images       string   `json:"images,omitempty"` // yes | no | unknown when empty
 	Default      bool     `json:"default,omitempty"`
 }
 
@@ -280,7 +289,7 @@ func (r *Registry) SetDefault(sel Selection) error {
 // CheckEffort reports whether a runtime accepts an effort level.
 //
 // The level is handed straight to the agent's own flag — --effort for Claude
-// Code, model_reasoning_effort for Codex, --variant and --thinking for the
+// Code, model_reasoning_effort for Codex, #variant and --thinking for the
 // rest — so an unknown string is not a setting the user picked but a flag that
 // will make the next turn fail. An empty level always passes: it means the
 // agent decides, which every runtime supports.
@@ -328,18 +337,27 @@ func (r *Registry) Models(ctx context.Context) []ModelOption {
 			}
 			out = append(out, ModelOption{
 				Runtime: info.ID, RuntimeName: info.Name, Group: spec.Group,
-				Provider: providerName, Model: m.Name, Label: label, Ctx: m.Ctx,
-				Status: st, LatencyMS: info.LatencyMS, EffortLevels: info.EffortLevels,
+				Provider: providerName, Model: m.Name, Resolved: info.Resolved[m.Name], Label: label, Ctx: m.Ctx,
+				Status: st, LatencyMS: info.LatencyMS, EffortLevels: info.EffortLevels, Images: m.Images,
 				Default: def.Runtime == info.ID && def.Model == m.Name && def.Provider == providerName,
 			})
 		}
 		if spec.UsesProvider {
+			// A provider's own listing does not say which models can see, but
+			// the agent's often does, so the same model borrows its answer.
+			sees := map[string]string{}
+			for _, d := range info.Discovered {
+				sees[d.Provider+"/"+d.Model.Name] = d.Model.Images
+			}
 			listed := 0
 			for _, p := range r.providers.ModelsFor(info.ID) {
 				for _, m := range p.Models {
 					// The agent addresses a model as <provider>/<model> using
 					// its own provider id — which is the kind, not whatever
 					// display name the user typed when adding the key.
+					if m.Images == "" {
+						m.Images = sees[p.Kind+"/"+m.Name]
+					}
 					add(p.Kind, m)
 					listed++
 				}
@@ -448,9 +466,13 @@ func firstLine(s string) string {
 	return s
 }
 
+// ansiCodes matches the terminal styling some agents print unasked.
+var ansiCodes = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+
 // parseVersion pulls a version number out of whatever `--version` printed.
 func parseVersion(out string) string {
-	line := strings.TrimSpace(firstLine(out))
+	// opencode colours its version even into a pipe.
+	line := strings.TrimSpace(firstLine(ansiCodes.ReplaceAllString(out, "")))
 	for _, f := range strings.Fields(line) {
 		f = strings.TrimPrefix(f, "v")
 		if f == "" {

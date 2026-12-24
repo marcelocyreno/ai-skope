@@ -27,6 +27,12 @@ type Spec struct {
 	// without file tools gets their content inlined instead.
 	ReadsFiles bool
 
+	// Images is how this agent is handed a picture, if it can be.
+	Images ImageInput
+	// Resumes says the agent can continue one of its own sessions. One that
+	// cannot is given the conversation so far in the prompt instead.
+	Resumes bool
+
 	// ListModelsArgs asks the agent which models it can reach, and ParseModels
 	// reads the answer. An agent carrying its own credentials knows models the
 	// server holds no key for, so without this a user who never added a
@@ -34,11 +40,31 @@ type Spec struct {
 	ListModelsArgs []string
 	ParseModels    func(out []byte) []DiscoveredModel
 
+	// ResolveArgs asks which model an alias stands for today, without spending
+	// a turn on it, and ParseResolved reads the answer. "opus" says nothing
+	// about the version that will reply, and a name written here would be
+	// wrong the day the next one ships.
+	ResolveArgs   func(alias string) []string
+	ParseResolved func(out []byte) string
+
 	// Args builds the command line for one turn.
 	Args func(req TurnRequest) []string
 	// Parse overrides the tolerant parser for agents needing special handling.
 	Parse func(line []byte) []Event
 }
+
+// ImageInput is how an agent takes a picture alongside the prompt.
+type ImageInput int
+
+const (
+	// ImagesNone: there is no known way, so the turn is refused up front
+	// rather than answered by a model that never saw the picture.
+	ImagesNone ImageInput = iota
+	// ImagesByPath: the prompt names the file and the agent opens it itself.
+	ImagesByPath
+	// ImagesAttached: Args puts the file on the command line.
+	ImagesAttached
+)
 
 func (s Spec) parse(line []byte) []Event {
 	if s.Parse != nil {
@@ -55,17 +81,30 @@ var Specs = []Spec{
 	{
 		ID: "claude-code", Name: "Claude Code", Bin: "claude",
 		VersionArgs: []string{"--version"},
-		// Verified against Claude Code 2.1.266: --effort takes these five
+		// Verified against Claude Code 2.1.357: --effort takes these five
 		// levels, and --model takes an alias for the latest model of a family
 		// (or a full model name). Aliases keep working as new models ship.
-		EffortLevels:   []string{"low", "medium", "high", "xhigh", "max"},
+		EffortLevels: []string{"low", "medium", "high", "xhigh", "max"},
+		Resumes:      true,
+		// Read opens pictures as well as text, so naming the file is enough.
+		Images:         ImagesByPath,
 		PromptViaStdin: true,
 		ReadsFiles:     true,
 		Models: []store.Model{
-			{Name: "opus", Ctx: 1000000},
-			{Name: "sonnet", Ctx: 1000000},
-			{Name: "haiku", Ctx: 200000},
+			{Name: "opus", Ctx: 1000000, Images: store.ImagesYes},
+			{Name: "sonnet", Ctx: 1000000, Images: store.ImagesYes},
+			{Name: "haiku", Ctx: 1000000, Images: store.ImagesYes},
 		},
+		// /cost is answered by the CLI itself: it reports no turns and no
+		// usage, and the init line ahead of it names the resolved model.
+		ResolveArgs: func(alias string) []string {
+			return []string{
+				"-p", "/cost", "--model", alias, "--output-format", "stream-json", "--verbose",
+				"--restricted", "--strict-mcp-config", "--tools", "", "--permission-prompts", "none",
+				"--no-session-persistence",
+			}
+		},
+		ParseResolved: parseInitModel,
 		Args: func(req TurnRequest) []string {
 			// -p is print (non-interactive) mode; stream-json needs --verbose,
 			// and --include-partial-messages turns the answer into token-level
@@ -108,12 +147,14 @@ var Specs = []Spec{
 		// model. An API-key account offers more, so this is a starting list,
 		// not a limit: any name the CLI accepts can be selected.
 		EffortLevels:   []string{"low", "medium", "high"},
+		Resumes:        true,
+		Images:         ImagesAttached,
 		PromptViaStdin: true,
 		ReadsFiles:     true,
 		Models: []store.Model{
-			{Name: "gpt-5.5", Ctx: 400000},
-			{Name: "gpt-5.5-codex", Ctx: 400000},
-			{Name: "gpt-5.2-codex", Ctx: 400000},
+			{Name: "gpt-5.5", Ctx: 400000, Images: store.ImagesYes},
+			{Name: "gpt-5.5-codex", Ctx: 400000, Images: store.ImagesYes},
+			{Name: "gpt-5.2-codex", Ctx: 400000, Images: store.ImagesYes},
 		},
 		Args: func(req TurnRequest) []string {
 			a := []string{"exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check"}
@@ -126,6 +167,11 @@ var Specs = []Spec{
 			if req.Effort != "" {
 				a = append(a, "-c", "model_reasoning_effort="+effortFlag(req.Effort))
 			}
+			// --image takes a list, so the = form is what stops it swallowing
+			// the "-" that says the prompt is on stdin.
+			for _, img := range req.Images {
+				a = append(a, "--image="+img)
+			}
 			a = append(a, "-")
 			return a
 		},
@@ -133,11 +179,14 @@ var Specs = []Spec{
 	{
 		ID: "opencode", Name: "opencode", Group: "agents", Bin: "opencode",
 		VersionArgs: []string{"--version"},
-		// Verified against opencode 1.18.20: `run --format json` emits raw
-		// events, and --variant carries the provider-specific reasoning
-		// effort.
+		// Verified against opencode 2.2.7: `run --format json` emits raw
+		// events, and the reasoning effort is a suffix on the model,
+		// provider/model#variant. 1.x took it as --variant; 2.x refuses that
+		// flag outright, which failed every turn that had an effort set.
 		EffortLevels:   []string{"minimal", "low", "medium", "high", "max"},
 		UsesProvider:   true,
+		Resumes:        true,
+		Images:         ImagesAttached,
 		PromptViaStdin: true,
 		ReadsFiles:     true,
 		// `models` prints one bare "provider/model" per line — the same
@@ -147,13 +196,16 @@ var Specs = []Spec{
 		Args: func(req TurnRequest) []string {
 			a := []string{"run", "--format", "json"}
 			if m := qualifiedModel(req); m != "" {
+				if req.Effort != "" {
+					m += "#" + effortFlag(req.Effort)
+				}
 				a = append(a, "--model", m)
 			}
 			if req.SessionID != "" {
 				a = append(a, "--session", req.SessionID)
 			}
-			if req.Effort != "" {
-				a = append(a, "--variant", effortFlag(req.Effort))
+			for _, img := range req.Images {
+				a = append(a, "--file", img)
 			}
 			return a
 		},
@@ -166,6 +218,8 @@ var Specs = []Spec{
 		// allowlist keeps it read-only.
 		EffortLevels:   []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"},
 		UsesProvider:   true,
+		Resumes:        true,
+		Images:         ImagesAttached,
 		PromptViaStdin: true,
 		ReadsFiles:     true,
 		// pi has no machine-readable listing — --json is accepted and ignored
@@ -183,16 +237,18 @@ var Specs = []Spec{
 			if req.Effort != "" {
 				a = append(a, "--thinking", effortFlag(req.Effort))
 			}
-			return a
+			return append(a, atFiles(req.Images)...)
 		},
 	},
 	{
 		ID: "omp", Name: "omp", Group: "agents", Bin: "omp",
 		VersionArgs: []string{"--version"},
-		// Verified against omp 18.1.6. It shares pi's flags, except that a
+		// Verified against omp 19.1.0. It shares pi's flags, except that a
 		// session is continued with --resume rather than --session-id.
 		EffortLevels:   []string{"off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"},
 		UsesProvider:   true,
+		Resumes:        true,
+		Images:         ImagesAttached,
 		PromptViaStdin: true,
 		ListModelsArgs: []string{"models", "--json"},
 		ParseModels:    parseOmpModels,
@@ -214,9 +270,18 @@ var Specs = []Spec{
 			if req.Effort != "" {
 				a = append(a, "--thinking", effortFlag(req.Effort))
 			}
-			return a
+			return append(a, atFiles(req.Images)...)
 		},
 	},
+}
+
+// atFiles renders attachments the way pi and omp take them: @path.
+func atFiles(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		out = append(out, "@"+p)
+	}
+	return out
 }
 
 // qualifiedModel renders "provider/model" for the agents that address models

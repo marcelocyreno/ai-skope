@@ -22,12 +22,16 @@ type Info struct {
 	Variants     []string `json:"variants,omitempty"`
 	EffortLevels []string `json:"effortLevels,omitempty"`
 	UsesProvider bool     `json:"usesProviders"`
+	Images       bool     `json:"images"` // can be handed a picture at all
 	Status       string   `json:"status"` // ok | degraded | offline
 	LatencyMS    int64    `json:"latencyMs,omitempty"`
 	Detail       string   `json:"detail,omitempty"`
 	// Discovered is what the agent said it can reach when asked, used when the
 	// server's own provider registry has nothing for it.
 	Discovered []DiscoveredModel `json:"-"`
+
+	// Resolved is the full name behind each model alias, where it is known.
+	Resolved map[string]string `json:"-"`
 }
 
 // DiscoveredModel is one model an agent reported for itself. Agents that carry
@@ -58,6 +62,9 @@ type TurnRequest struct {
 	// AddDirs are the other directories the agent may read besides WorkDir:
 	// every allowed folder, for agents that take them on the command line.
 	AddDirs []string
+	// Images are pictures to show the model, as absolute paths. How they get
+	// there is the spec's business: see Spec.Images.
+	Images  []string
 	Env     []string
 	Timeout time.Duration
 }

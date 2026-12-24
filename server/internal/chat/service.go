@@ -106,6 +106,24 @@ func (s *Service) Send(ctx context.Context, chatID string, req SendRequest) (<-c
 	if sel.Runtime == "" {
 		return nil, fmt.Errorf("no runtime is available — install one, or switch to API keys")
 	}
+	spec, _ := s.runtimes.Spec(sel.Runtime)
+	if hasImages(req.Context) && spec.Images == runtime.ImagesNone {
+		return nil, fmt.Errorf("%s cannot be given an image — switch model, or remove it", sel.Runtime)
+	}
+	items, images, err := storeImages(chatID, req.Context, s.cfg.MaxFileBytes)
+	if err != nil {
+		return nil, err
+	}
+	earlier, err := s.db.Messages(chatID)
+	if err != nil {
+		return nil, err
+	}
+	// A session belongs to the runtime that started it. Handing Claude Code's
+	// to pi either fails the turn or quietly starts an empty one, so a switch
+	// drops it and the conversation is carried over in the prompt.
+	if chat.Runtime != "" && chat.Runtime != sel.Runtime {
+		chat.AgentSession, chat.SessionDir = "", ""
+	}
 
 	// Remember the page and the model on the chat, and title it from the
 	// first thing the user asked.
@@ -121,10 +139,9 @@ func (s *Service) Send(ctx context.Context, chatID string, req SendRequest) (<-c
 		return nil, err
 	}
 
-	userMsg, err := s.db.AddMessage(store.Message{
-		ChatID: chatID, Role: "user", Text: req.Text, Context: req.Context,
-	})
-	if err != nil {
+	if _, err := s.db.AddMessage(store.Message{
+		ChatID: chatID, Role: "user", Text: req.Text, Context: items,
+	}); err != nil {
 		return nil, err
 	}
 
@@ -154,7 +171,22 @@ func (s *Service) Send(ctx context.Context, chatID string, req SendRequest) (<-c
 	}
 	roots := s.guard.RootPaths()
 	folders, _ := s.guard.Roots()
-	spec, _ := s.runtimes.Spec(sel.Runtime)
+
+	// Follow-ups run where the session began, whatever they attach: the agents
+	// look sessions up by directory. Once that directory is off the allow-list
+	// the session goes with it.
+	resume := spec.Resumes && chat.AgentSession != ""
+	if resume && chat.SessionDir != "" {
+		if s.mayRunIn(chat.SessionDir, len(roots) > 0) {
+			workDir = chat.SessionDir
+		} else {
+			resume = false
+		}
+	}
+	session := ""
+	if resume {
+		session, earlier = chat.AgentSession, nil
+	}
 
 	// What the index thinks the question is about, beyond what was attached.
 	exclude := append(append([]string{}, attached...), pageFile)
@@ -174,9 +206,9 @@ func (s *Service) Send(ctx context.Context, chatID string, req SendRequest) (<-c
 	hits := suggest(s.db, req.Text, pageTitle, exclude, limit)
 
 	packed := Pack(s.guard, Input{
-		Question: req.Text, Page: pageItem, Items: req.Context, Budget: s.cfg.MaxContextBytes,
+		Question: req.Text, Page: pageItem, Items: withImagePaths(items, images, spec.Images), Budget: s.cfg.MaxContextBytes,
 		Folders: folders, WorkDir: workDir, Hits: hits, InlineHits: !spec.ReadsFiles,
-		Conciseness: req.Conciseness,
+		Conciseness: req.Conciseness, Earlier: earlier,
 	})
 	for _, p := range packed.FilePaths {
 		_ = s.db.TouchRecentFile(p)
@@ -194,33 +226,41 @@ func (s *Service) Send(ctx context.Context, chatID string, req SendRequest) (<-c
 		cancel()
 	}
 
+	dirs := addDirs(roots, workDir)
+	if d := attachmentsDir(chatID); spec.Images == runtime.ImagesByPath {
+		// This chat's pictures and no other's, and only once there are some.
+		if _, err := os.Stat(d); err == nil {
+			dirs = append(dirs, d)
+		}
+	}
 	turn, err := s.runtimes.Start(turnCtx, sel.Runtime, runtime.TurnRequest{
 		Prompt:    packed.Prompt,
 		Model:     sel.Model,
 		Provider:  sel.Provider,
 		Effort:    sel.Effort,
-		SessionID: chat.AgentSession,
+		SessionID: session,
 		WorkDir:   workDir,
-		AddDirs:   addDirs(roots, workDir),
+		AddDirs:   dirs,
+		Images:    images,
 		Timeout:   s.cfg.TurnTimeout.D(),
 	})
 	if err != nil {
 		release()
 		// Record the failure in the transcript so the user sees why.
 		_, _ = s.db.AddMessage(store.Message{
-			ChatID: chatID, Role: "assistant", Error: err.Error(), Model: sel.Label(),
+			ChatID: chatID, Role: "assistant", Error: err.Error(), Model: s.runtimes.Label(sel),
 		})
 		return nil, err
 	}
 
 	out := make(chan Event, 64)
-	go s.pump(chat, sel, userMsg, turn, out, release)
+	go s.pump(chat, sel, session, workDir, turn, out, release)
 	return out, nil
 }
 
 // pump forwards the runtime's events, accumulating the assistant message so it
 // can be persisted when the turn ends.
-func (s *Service) pump(chat store.Chat, sel runtime.Selection, userMsg store.Message,
+func (s *Service) pump(chat store.Chat, sel runtime.Selection, resumed, workDir string,
 	turn runtime.Turn, out chan<- Event, release func()) {
 
 	defer close(out)
@@ -228,7 +268,7 @@ func (s *Service) pump(chat store.Chat, sel runtime.Selection, userMsg store.Mes
 
 	msg := store.Message{
 		ID: store.NewID(), ChatID: chat.ID, Role: "assistant",
-		Model: sel.Label(), CreatedAt: store.Now(),
+		Model: s.runtimes.Label(sel), CreatedAt: store.Now(),
 	}
 	var text strings.Builder
 	started := time.Now()
@@ -248,14 +288,14 @@ func (s *Service) pump(chat store.Chat, sel runtime.Selection, userMsg store.Mes
 		}
 	}
 
-	send(Event{Event: EvTurnStart, Model: sel.Label()})
+	send(Event{Event: EvTurnStart, Model: s.runtimes.Label(sel)})
 
 	for ev := range turn.Events() {
 		switch ev.Kind {
 		case runtime.EventSession:
-			if ev.SessionID != "" && ev.SessionID != chat.AgentSession {
-				chat.AgentSession = ev.SessionID
-				_ = s.db.SetChatAgentSession(chat.ID, ev.SessionID)
+			if ev.SessionID != "" && (ev.SessionID != chat.AgentSession || chat.SessionDir != workDir) {
+				chat.AgentSession, chat.SessionDir = ev.SessionID, workDir
+				_ = s.db.SetChatAgentSession(chat.ID, ev.SessionID, workDir)
 			}
 		case runtime.EventText:
 			sawDelta = true
@@ -316,7 +356,12 @@ func (s *Service) pump(chat store.Chat, sel runtime.Selection, userMsg store.Mes
 	if _, err := s.db.AddMessage(msg); err != nil {
 		send(Event{Event: EvError, Code: "store_error", Message: err.Error()})
 	}
-	_ = userMsg
+	// Agents expire their own sessions, and one that is gone fails every turn
+	// that asks for it. A resumed turn that ended with nothing but an error
+	// lets go of it, so a retry starts afresh with the transcript instead.
+	if resumed != "" && msg.Text == "" && msg.Error != "" && msg.Error != runtime.Cancelled {
+		_ = s.db.SetChatAgentSession(chat.ID, "", "")
+	}
 
 	send(Event{Event: EvTextDone, Text: msg.Text})
 	send(Event{Event: EvUsage, Usage: msg.Usage})
@@ -353,6 +398,17 @@ func (s *Service) resolveSelection(ctx context.Context, chat store.Chat, req Sen
 		return runtime.Selection{Runtime: chat.Runtime, Provider: chat.Provider, Model: chat.Model, Effort: chat.Effort}
 	}
 	return s.runtimes.Default(ctx)
+}
+
+// mayRunIn reports whether a session's directory is still somewhere an agent
+// may run: inside the allow-list, or the scratch directory while there is no
+// allow-list. A folder allowed since then is worth leaving scratch for.
+func (s *Service) mayRunIn(dir string, haveFolders bool) bool {
+	if !haveFolders {
+		return dir == scratchDir()
+	}
+	_, _, err := s.guard.Resolve(dir)
+	return err == nil
 }
 
 // localPage returns the path behind a file:// page URL when it lies inside an

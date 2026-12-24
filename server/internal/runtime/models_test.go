@@ -26,8 +26,8 @@ opencode-go  deepseek-v4-flash             1M       384K     yes       no
 `
 
 const ompListing = `{"models":[
-{"provider":"ollama","id":"ornith-1.5:35b","contextWindow":262144},
-{"provider":"zai","id":"glm-4.5","contextWindow":131072}
+{"provider":"ollama","id":"ornith-1.5:35b","contextWindow":262144,"input":["text","image"]},
+{"provider":"zai","id":"glm-4.5","contextWindow":131072,"input":["text"]}
 ]}`
 
 func TestParseAgentModelListings(t *testing.T) {
@@ -58,6 +58,9 @@ func TestParseAgentModelListings(t *testing.T) {
 		if got[2].Model.Ctx != 1_000_000 {
 			t.Errorf("1M context: %+v", got[2])
 		}
+		if got[0].Model.Images != store.ImagesYes || got[2].Model.Images != store.ImagesNo {
+			t.Errorf("images column: %+v", got)
+		}
 	})
 
 	t.Run("omp", func(t *testing.T) {
@@ -67,6 +70,9 @@ func TestParseAgentModelListings(t *testing.T) {
 		}
 		if got[1].Provider != "zai" || got[1].Model.Ctx != 131072 {
 			t.Errorf("second row: %+v", got[1])
+		}
+		if got[0].Model.Images != store.ImagesYes || got[1].Model.Images != store.ImagesNo {
+			t.Errorf("input kinds: %+v", got)
 		}
 	})
 

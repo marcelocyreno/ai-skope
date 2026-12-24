@@ -7,16 +7,62 @@ against which version.
 Every runtime below was **verified end to end** on 2026-09-04 with
 `server/scripts/real-agent.sh`, which pairs a real server, attaches a picked
 element and a local file, streams a real answer, and asks a follow-up in the
-same agent session.
+same agent session. All but `codex` were verified again, with images, on
+2026-12-23 at the versions below; `codex` was not installed on that machine.
 
 | runtime | version | invocation | resume | effort | status |
 |---|---|---|---|---|---|
-| `claude-code` | 2.1.266 | `claude -p --output-format stream-json --verbose --include-partial-messages --restricted --strict-mcp-config --tools Read,Grep,Glob --permission-prompts none [--add-dir D]… [--model M] [--effort E]` | `--resume <session_id>` | `--effort low\|medium\|high\|xhigh\|max` | **verified** |
+| `claude-code` | 2.1.357 | `claude -p --output-format stream-json --verbose --include-partial-messages --restricted --strict-mcp-config --tools Read,Grep,Glob --permission-prompts none [--add-dir D]… [--model M] [--effort E]` | `--resume <session_id>` | `--effort low\|medium\|high\|xhigh\|max` | **verified** |
 | `pi` | 0.84.3 | `pi -p --mode json --tools read,grep,find,ls [--model P/M] [--session-id ID] [--thinking E]` | `--session-id <id>` | `--thinking off\|minimal\|low\|medium\|high\|xhigh\|max` | **verified** |
-| `omp` | 18.1.6 | `omp -p --mode json --no-tools [--model P/M] [--resume ID] [--thinking E]` | `--resume <id>` | `--thinking …\|auto` | **verified** |
-| `opencode` | 1.18.20 | `opencode run --format json [--model P/M] [--session ID] [--variant E]` | `--session <id>` | `--variant minimal\|low\|medium\|high\|max` | **verified** |
+| `omp` | 19.1.0 | `omp -p --mode json --no-tools [--model P/M] [--resume ID] [--thinking E]` | `--resume <id>` | `--thinking …\|auto` | **verified** |
+| `opencode` | 2.2.7 | `opencode run --format json [--model P/M[#E]] [--session ID]` | `--session <id>` | `--model P/M#minimal\|low\|medium\|high\|max` | **verified** |
 | `codex` | 0.152.1 | `codex exec --json --sandbox read-only --skip-git-repo-check [--model M] [-c model_reasoning_effort=E] -` | `codex exec resume <id>` | `-c model_reasoning_effort=low\|medium\|high` | **verified** |
 | `custom:<name>` | — | whatever the user configures; must read the prompt on stdin | — | — | supported |
+
+**opencode 2.x has no `--variant`.** The effort moved into the model selector,
+and the old flag is refused outright, so every turn with an effort set failed.
+A level the model does not have is reported as `Variant unavailable for …`.
+
+## Which version an alias is
+
+`claude-code` takes `opus`, `sonnet` and `haiku`, which move to newer models by
+themselves. To name the version, the server runs
+
+```
+claude -p /cost --model opus --output-format stream-json --verbose --restricted --strict-mcp-config --tools "" --permission-prompts none --no-session-persistence
+```
+
+and reads `model` from the `init` line (`claude-opus-5-6`). Verified on 2.1.357:
+the CLI answers `/cost` itself, so the result reports no turns, no tokens and no
+cost. It is asked once per version and day; the turn itself still sends the
+alias. If it stops answering, the alias is shown as before.
+
+## Images
+
+| runtime | how a pasted image gets there | seen by the model |
+|---|---|---|
+| `claude-code` | the prompt names the file, its directory is an `--add-dir`, and `Read` opens it | verified, 2.1.357 / haiku |
+| `pi` | `@/path/to/image.png` | verified, 0.84.3 / glm-5.3-flash |
+| `omp` | `@/path/to/image.png`, which works with `--no-tools` | verified, 19.1.0 / glm-5.3-flash |
+| `opencode` | `--file /path/to/image.png` | verified, 2.2.7 / glm-5.4 |
+| `codex` | `--image=/path/to/image.png` | **not verified** |
+| `custom:<name>` | no known way; the turn is refused before it starts | — |
+
+A path on the command line is not the prompt: `ps` shows a random file name.
+Images live in the server's data directory, one directory per chat, and are
+removed when the chat is purged. `pi --list-models` (its `images` column) and
+`omp models --json` (`input`) say which models can see; opencode does not.
+
+## Sessions
+
+A session id means something only to the runtime that issued it: Claude Code
+and omp fail on another's, pi and opencode start an empty session under it. So
+the server drops the session when the runtime changes and puts the transcript
+in the prompt instead, as it does for a custom command, which has no sessions.
+
+**pi finds a session by the directory it ran in**, and from any other starts an
+empty one without saying so. Every follow-up therefore runs where its session
+began, whatever file it attaches.
 
 ## What each agent's output looks like
 

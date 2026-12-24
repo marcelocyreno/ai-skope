@@ -38,7 +38,16 @@ type Provider struct {
 type Model struct {
 	Name string `json:"model"`
 	Ctx  int64  `json:"ctx,omitempty"`
+	// Images says whether the model can see pictures: ImagesYes, ImagesNo, or
+	// empty when nobody told us, which is not the same as no.
+	Images string `json:"images,omitempty"`
 }
+
+// Whether a model takes images. Unknown is the empty string.
+const (
+	ImagesYes = "yes"
+	ImagesNo  = "no"
+)
 
 // Access levels for an allowed folder.
 const (
@@ -83,6 +92,9 @@ type Chat struct {
 	Model        string `json:"model,omitempty"`
 	Effort       string `json:"effort,omitempty"`
 	AgentSession string `json:"-"`
+	// SessionDir is the directory AgentSession was started in, and the only
+	// one it can be relied on to resume from.
+	SessionDir   string `json:"-"`
 	CreatedAt    int64  `json:"createdAt"`
 	UpdatedAt    int64  `json:"updatedAt"`
 	DeletedAt    int64  `json:"deletedAt,omitempty"`
@@ -131,10 +143,11 @@ const (
 	ContextText    = "text"
 	ContextFile    = "file"
 	ContextPage    = "page"
+	ContextImage   = "image"
 )
 
 // ContextItem is one piece of context attached to a user message: a picked
-// element, a text selection, a local file, or the page itself.
+// element, a text selection, a local file, a pasted image, or the page itself.
 type ContextItem struct {
 	ID   string `json:"id,omitempty"`
 	Type string `json:"type"`
@@ -151,6 +164,14 @@ type ContextItem struct {
 
 	// file
 	Path string `json:"path,omitempty"`
+
+	// image. Data is the picture itself, base64, and only ever travels inward:
+	// it is written to disk and cleared before the item is stored. Image is
+	// the name it was written under, and Thumb a small data: URL, so the
+	// transcript can show the picture without the server serving files back.
+	Data  string `json:"data,omitempty"`
+	Image string `json:"image,omitempty"`
+	Thumb string `json:"thumb,omitempty"`
 
 	// element/page/file shared
 	Text  string `json:"text,omitempty"`

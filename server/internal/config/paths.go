@@ -32,6 +32,10 @@ func StateDir() string { return xdg("XDG_STATE_HOME", ".local/state") }
 // anything readable.
 func ScratchDir() string { return filepath.Join(DataDir(), "scratch") }
 
+// AttachmentsDir holds images pasted into a chat, one directory per chat so an
+// agent can be let into this conversation's pictures and nobody else's.
+func AttachmentsDir() string { return filepath.Join(DataDir(), "attachments") }
+
 // ConfigFile is the path of the YAML configuration file.
 func ConfigFile() string { return filepath.Join(ConfigDir(), "config.yaml") }
 
