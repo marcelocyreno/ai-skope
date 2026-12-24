@@ -64,8 +64,9 @@ attaching a picked element and a local file and streaming the answer back.
 one was verified against, and the version it was verified on.
 
 Since 0.1.0 the work has been on the edges. The default runtime, model and
-effort are chosen in Options → Server & runtimes and survive the pane closing.
-The right-click menu is opt-in and off by default. Notes is hidden until it is
+effort are chosen in Settings → Models and survive the pane closing.
+The right-click menu is opt-in and off by default; the selection toolbar is on,
+shows only while the pane is open, and has its own switch. Notes is hidden until it is
 page-linked, editable and properly undoable
 ([#11](https://github.com/marcelocyreno/ai-skope/issues/11)) — the surface is
 gone, the plumbing is parked where it was.
