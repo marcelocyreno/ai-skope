@@ -76,8 +76,10 @@ const GRAMMARS: Record<string, Grammar> = {
     ["s", `${DOUBLE}|${SINGLE}`],
     ["m", String.raw`(?<![^\s\[,])[&*!][\w!.\/-]+|^(?:---|\.\.\.)$|[|>][+-]?$`],
     ["n", String.raw`(?<![^\s\[,])-?\d[\d_]*(?:\.\d+)?(?![^\s,\]])`],
-    // A whole value, or every "on" in a sentence would light up.
-    ["n", String.raw`(?<=[:\-,\[] *)(?:true|false|null|yes|no|on|off|~)(?=[ \t]*(?:$|[,\]}#]))`],
+    // A whole value, or every "on" in a sentence would light up. The first
+    // letter is checked before looking back, or a long run of spaces is read
+    // again from each of them.
+    ["n", String.raw`(?=[tfnyo~])(?<=[:\-,\[] *)(?:true|false|null|yes|no|on|off|~)(?=[ \t]*(?:$|[,\]}#]))`],
   ]),
   toml: grammar([
     ["c", String.raw`(?<![^\s])[#;].*`],
