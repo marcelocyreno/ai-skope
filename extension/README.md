@@ -46,7 +46,7 @@ had open.
 | Piece | Where | What it does |
 |---|---|---|
 | Side panel | `src/pane/` | the AI Pane: top bar, tabs, transcript, composer, switcher, history, quick settings |
-| Options page | `src/options/` | server, runtimes, folders, providers, privacy, shortcuts |
+| Options page | `src/options/` | general (appearance, toolbar, shortcuts), models & API keys, folders, privacy, server |
 | Content script | `src/content/` | element picker, selection toolbar, page text — injected on demand, drawn in a Shadow DOM |
 | Service worker | `src/worker/` | opens the panel, keyboard commands, the opt-in context menu |
 | API client | `src/api/` | typed wrapper over the server, plus the SSE parser |
@@ -73,14 +73,17 @@ to *Always*.
 
 ## The icon
 
-The action icon is the reticle the product is built on — the same mark the pane
-shows and the element picker uses as its cursor. `tools/make-icons.py` draws it
-at every size Chrome asks for, with proportions tuned per size rather than one
-geometry scaled down: at 16px the centre dot is dropped and the stroke thickened,
-because a ring, four ticks and a dot cannot all survive sixteen pixels.
+The reticle the product is built on, in the aim colour, on a graphite tile that
+holds up on light and dark toolbars alike. `tools/make-icons.mjs` draws it at
+every size, with proportions tuned per size rather than one geometry scaled
+down: at 16px the centre dot goes and the stroke thickens, because a ring, four
+ticks and a dot cannot all survive sixteen pixels.
+
+It also writes `design/icons/app-icon.svg` and, on a Mac, `app-icon.icns` with
+the margins macOS expects, for anything that has to stand in the Dock.
 
 ```
-python3 tools/make-icons.py    # rewrites icons/icon{16,32,48,128}.png
+node tools/make-icons.mjs
 ```
 
 ## Development
