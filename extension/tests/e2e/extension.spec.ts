@@ -10,7 +10,7 @@ async function ask(panel: Page, text: string, includePage = true): Promise<void>
   await expect(panel.getByLabel("Message")).toBeVisible();
   await panel.getByLabel("Message").fill(text);
   await panel.getByLabel("Send").click();
-  const strip = panel.getByText("Send this page's text with your question?");
+  const strip = panel.getByText(/^Send page text with your questions on/);
   if (await strip.isVisible({ timeout: 2000 }).catch(() => false)) {
     await panel.getByRole("button", { name: includePage ? "Include page" : "Without it" }).click();
   }
@@ -187,7 +187,7 @@ test("asks before sending the page with a plain question", async ({ harness }) =
 
   // Page access defaults to Ask, so the pane asks rather than silently
   // sending a question with nothing to answer from.
-  await expect(panel.getByText("Send this page's text with your question?")).toBeVisible();
+  await expect(panel.getByText(/^Send page text with your questions on/)).toBeVisible();
   await panel.getByRole("button", { name: "Include page" }).click();
   await expect(panel.getByText(/capped at 25M events/).first()).toBeVisible({ timeout: 30000 });
 });

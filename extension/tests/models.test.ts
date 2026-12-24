@@ -32,6 +32,11 @@ const {
   selectionIsDefault,
   shortModel,
   shortModelLabel,
+  selectModel,
+  groupOptions,
+  searchOptions,
+  recentOptions,
+  imageProblem,
 } = await import("@/stores/models");
 
 function runtime(id: string, enabled: boolean, status = "ok"): RuntimeInfo {
@@ -189,6 +194,11 @@ describe("saving the selection as the default", () => {
 describe("reading a model's name", () => {
   it("keeps an id that is already a name", () => {
     expect(shortModel("opus")).toBe("opus");
+    expect(shortModel("claude-opus-5-6")).toBe("Opus 5.6");
+    expect(shortModel("anthropic/claude-sonnet-5")).toBe("Sonnet 5");
+    expect(shortModel("claude-haiku-4-5-20251001")).toBe("Haiku 4.5");
+    // Not a name of that shape, so left as it is.
+    expect(shortModel("claude-3-5-sonnet-latest")).toBe("claude-3-5-sonnet-latest");
     expect(shortModel("gpt-5.5")).toBe("gpt-5.5");
     expect(shortModel("glm-4.7")).toBe("glm-4.7");
   });
@@ -211,5 +221,57 @@ describe("reading a model's name", () => {
       "fireworks / glm-5p3-flash",
     );
     expect(shortModelLabel("opus")).toBe("opus");
+  });
+});
+
+describe("finding a model", () => {
+  const at = (runtimeId: string, provider: string, model: string) =>
+    ({ ...option(runtimeId, model), provider }) as ModelOption;
+  const all = [at("pi", "zai", "glm-5.3-flash"), at("omp", "zai", "glm-5.3-flash"), at("pi", "ollama", "qwen3.8:27b"), option("claude-code", "opus")];
+
+  it("keeps the same model on two runtimes apart", () => {
+    expect(groupOptions(all).map((g) => g.key)).toEqual(["pi/zai", "omp/zai", "pi/ollama", "claude-code/"]);
+  });
+
+  it("matches every word, wherever each one is", () => {
+    expect(searchOptions(all, "flash pi")).toEqual([all[0]]);
+    expect(searchOptions(all, "zai/glm")).toEqual([all[0], all[1]]);
+    expect(searchOptions(all, "  ")).toEqual(all);
+    expect(searchOptions(all, "opus pi")).toEqual([]);
+  });
+
+  it("lists the last ones used first, once each, while they still exist", () => {
+    models.options = all;
+    models.recent = [];
+    for (const o of [all[0], all[3], all[0]]) selectModel(o);
+    expect(recentOptions.value).toEqual([all[0], all[3]]);
+    models.options = [all[3]];
+    expect(recentOptions.value).toEqual([all[3]]);
+  });
+});
+
+describe("changing model", () => {
+  it("drops an effort the new runtime has no level for", () => {
+    models.selection = { runtime: "claude-code", model: "opus", effort: "xhigh" };
+    selectModel(option("codex", "gpt-5.5", ["low", "medium", "high"]));
+    expect(models.selection.effort).toBeUndefined();
+    models.selection.effort = "low";
+    selectModel(option("pi", "glm", ["low"]));
+    expect(models.selection.effort).toBe("low");
+  });
+
+  it("knows which selections an image would be wasted on", () => {
+    const on = (images: boolean | undefined, model?: "yes" | "no") => {
+      models.options = [{ ...option("pi", "glm"), images: model }];
+      h.connection.runtimes = [{ ...runtime("pi", true), images }];
+      models.selection = { runtime: "pi", model: "glm" };
+      models.selection = { ...models.selection };
+      return imageProblem.value;
+    };
+    expect(on(true, "yes")).toBe("");
+    expect(on(true)).toBe(""); // nobody knows, so the model gets to say
+    expect(on(true, "no")).toBe("glm can't see images");
+    expect(on(false)).toBe("pi can't be sent images");
+    expect(on(undefined)).toMatch(/Update AI Skope Server/);
   });
 });

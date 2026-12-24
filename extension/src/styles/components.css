@@ -42,8 +42,12 @@
 .sk-chip-model .lat { font-family: var(--font-mono); font-weight: 400; font-size: var(--t-11); color: var(--ink-3); white-space: nowrap; }
 /* latency lives in the switcher and the chip tooltip — never in the chip, so the model name always wins */
 .sk-chip-model .lat { display: none; }
-.sk-chip-model .eff { flex: none; }
-@container (max-width: 440px) { .sk-chip-model .eff { display: none; } }
+/* "Opus 5.6 / medium". It used to go away under 440px, and the pane opens at
+   400: nobody saw it. What gives way there is the dot, while it has nothing to
+   report. */
+.sk-chip-model .eff { flex: none; margin-left: -2px; font-weight: 500; color: var(--ink-2); }
+.sk-chip-model .eff::before { content: "/ "; color: var(--ink-3); }
+@container (max-width: 440px) { .sk-chip-model .sk-dot:not(.is-degraded, .is-offline) { display: none; } }
 @container (max-width: 350px) { .sk-brand-name { display: none; } }
 .sk-chip-model .chev { width: 12px; height: 12px; color: var(--ink-3); }
 .sk-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; box-shadow: 0 0 0 2px var(--ok-soft); }
@@ -84,7 +88,11 @@
 .sk-ai-head .sk-ico { width: 13px; height: 13px; color: var(--ink-2); }
 /* Uppercasing a model id changes what it says: gpt-5.5-codex is not GPT-5.5-CODEX. */
 .sk-ai-head .mdl { font-family: var(--font-mono); font-weight: 500; letter-spacing: 0; text-transform: none; }
-.sk-ai-body { font-size: var(--t-14); line-height: var(--lh-body); color: var(--ink); max-width: 62ch; overflow-wrap: anywhere; }
+.sk-ai-body { font-size: var(--t-14); line-height: var(--lh-body); color: var(--ink); overflow-wrap: anywhere; }
+/* Prose keeps a readable measure. Code and tables start from it and grow to
+   the whole pane when they have something to put there. */
+.sk-ai-body > * { max-width: 62ch; }
+.sk-ai-body > .sk-pre, .sk-ai-body > .sk-tbl { width: fit-content; min-width: min(100%, 62ch); max-width: 100%; }
 .sk-ai-body > * { margin: 0; } .sk-ai-body > * + * { margin-top: 8px; }
 .sk-ai-body ul, .sk-ai-body ol { padding-left: 18px; } .sk-ai-body li + li { margin-top: 3px; }
 .sk-ai-body li > ul, .sk-ai-body li > ol { margin-top: 3px; }
@@ -92,17 +100,28 @@
 .sk-ai-body h3 { font-size: var(--t-14); }
 .sk-ai-body > * + h3, .sk-ai-body > * + h4 { margin-top: 12px; }
 .sk-ai-body code { font-size: var(--t-12); padding: 1px 5px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--line-2); }
-.sk-ai-body pre { padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line-2); overflow-x: auto; }
-.sk-ai-body pre code { padding: 0; border: 0; background: none; white-space: pre; }
+.sk-ai-body pre { font-size: var(--t-12); padding: 8px 10px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--line-2); overflow-x: auto; }
+.sk-ai-body pre code { padding: 0; border: 0; background: none; white-space: pre; tab-size: 2; }
+.sk-ai-body pre .sk-ln { display: block; padding-left: var(--in); text-indent: calc(-1 * var(--in)); white-space: pre-wrap; overflow-wrap: anywhere; }
+.tk-c { color: var(--ink-3); font-style: italic; }
+.tk-s { color: var(--code-string); }
+.tk-n { color: var(--code-number); }
+.tk-k { color: var(--code-keyword); }
+.tk-f { color: var(--code-function); }
+.tk-t { color: var(--code-type); }
+.tk-p { color: var(--code-key); }
+.tk-m { color: var(--accent-ink); }
+.tk-ins { color: var(--code-string); background: var(--ok-soft); }
+.tk-del { color: var(--bad); background: var(--bad-soft); }
 .sk-ai-body blockquote { padding-left: 10px; border-left: 2px solid var(--line); color: var(--ink-2); }
-.sk-ai-body .sk-tbl { overflow-x: auto; }
-.sk-ai-body table { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
-.sk-ai-body th, .sk-ai-body td { padding: 5px 10px; border-bottom: 1px solid var(--line-2); text-align: left; vertical-align: top; font-variant-numeric: tabular-nums; }
-.sk-ai-body th:first-child, .sk-ai-body td:first-child { padding-left: 0; }
-.sk-ai-body th:last-child, .sk-ai-body td:last-child { padding-right: 0; }
-/* A narrow pane has no room for a box around every cell; horizontal rules
-   carry the rows and the header is set apart by weight and a stronger rule. */
-.sk-ai-body th { color: var(--ink-2); font-family: var(--font-ui); font-size: var(--t-12); font-weight: 600; border-bottom-color: var(--line); }
+/* A table is a card like a code block, and scrolls inside its own frame. */
+.sk-ai-body .sk-tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.sk-ai-body table { width: 100%; border-collapse: collapse; font-size: var(--t-13); line-height: 1.4; }
+/* break-word, not the answer's anywhere: that lets a column shrink to one
+   letter, so a wide table stacked its words vertically instead of scrolling. */
+.sk-ai-body th, .sk-ai-body td { min-width: 64px; padding: 6px 10px; border-bottom: 1px solid var(--line-2); text-align: left; vertical-align: top; font-variant-numeric: tabular-nums; overflow-wrap: break-word; }
+.sk-ai-body th { background: var(--surface-2); color: var(--ink-2); font-family: var(--font-ui); font-size: var(--t-12); font-weight: 600; vertical-align: bottom; border-bottom-color: var(--line); }
+.sk-ai-body tbody tr:hover { background: var(--surface-2); }
 .sk-ai-body tr:last-child td { border-bottom: 0; }
 .sk-ai-body th.sk-r, .sk-ai-body td.sk-r { text-align: right; }
 .sk-ai-body th.sk-c, .sk-ai-body td.sk-c { text-align: center; }
@@ -134,8 +153,10 @@
 .sk-msg-ctx { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .sk-cursor { display: inline-block; width: 2px; height: 1em; vertical-align: -0.15em; margin-left: 2px; background: var(--accent); animation: sk-blink 1s steps(2, start) infinite; }
 @keyframes sk-blink { to { visibility: hidden; } }
-.sk-tool { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--ink-2); font-size: var(--t-12); font-family: var(--font-ui); font-weight: 500; }
-.sk-tool code { font-size: var(--t-11); color: var(--accent-ink); }
+.sk-tool { max-width: 100%; display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-ctl); background: var(--surface-2); color: var(--ink-2); font-size: var(--t-12); font-family: var(--font-ui); font-weight: 500; }
+/* A long path wraps; unbroken, it pushed the whole thread sideways. */
+.sk-tool code { min-width: 0; overflow-wrap: anywhere; font-size: var(--t-11); color: var(--accent-ink); }
+.sk-tool > .sk-ico { flex: none; }
 /* A tool that failed says so: the row keeps its shape, the state changes colour. */
 .sk-tool.is-failed { background: var(--bad-soft); }
 .sk-tool.is-failed .sk-ico { color: var(--bad); }
@@ -144,6 +165,7 @@
 .sk-err { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: var(--r-ctl); background: var(--bad-soft); color: var(--ink); font-size: var(--t-13); }
 .sk-err .sk-ico { color: var(--bad); }
 .sk-err .act { margin-left: auto; }
+.sk-stopped { color: var(--ink-3); font-family: var(--font-ui); font-weight: 600; font-size: var(--t-12); }
 
 /* ---------- context chips ---------- */
 .sk-ctx { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 26px; padding: 0 6px 0 7px; border-radius: var(--r-ctl); background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--ink); font-size: var(--t-12); }
@@ -153,6 +175,13 @@
 .sk-ctx .q { font-style: italic; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
 .sk-ctx .q::before { content: "“"; color: var(--accent-ink); font-style: normal; }
 .sk-ctx .q::after { content: "”"; color: var(--accent-ink); font-style: normal; }
+/* A picture says what it is better than a name does, so its chip is tall
+   enough to show one. */
+.sk-ctx.is-image { height: 44px; padding-left: 4px; }
+.sk-ctx.is-image img { display: block; width: auto; height: 36px; max-width: 84px; object-fit: cover; border-radius: 4px; background: var(--surface); }
+.sk-ctx[draggable="true"] { cursor: grab; }
+.sk-ctx .put { border: 0; padding: 0; background: transparent; color: inherit; font-family: var(--font-mono); font-size: inherit; cursor: inherit; }
+.sk-ctx .put:hover { text-decoration: underline; text-underline-offset: 2px; }
 .sk-ctx-x { width: 18px; height: 18px; display: inline-grid; place-items: center; border: 0; border-radius: 4px; background: transparent; color: var(--ink-2); margin-right: -2px; }
 .sk-ctx-x:hover { background: var(--accent-line); color: var(--ink); }
 .sk-ctx-x .sk-ico { width: 11px; height: 11px; color: currentColor; }
@@ -163,6 +192,15 @@
 .sk-tray:empty { display: none; }
 .sk-field { border: 1px solid var(--line-strong); border-radius: var(--r-card); background: var(--surface-2); display: flex; flex-direction: column; transition: border-color var(--dur) var(--ease), box-shadow var(--dur) var(--ease); }
 .sk-field:focus-within { border-color: var(--focus); box-shadow: 0 0 0 3px var(--focus-soft); }
+/* The live field: a textarea in all but one thing, that it can hold a chip. */
+.sk-write { min-height: calc(3lh + 14px); max-height: calc(8lh + 14px); overflow-y: auto; padding: 10px 12px 4px; font-family: var(--font-body); font-size: var(--t-14); line-height: 1.43; color: var(--ink); outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
+.sk-write.is-empty::before { content: attr(data-placeholder); float: left; height: 0; color: var(--ink-3); pointer-events: none; }
+.sk-write[aria-disabled="true"] { color: var(--ink-3); cursor: default; }
+/* An image, where the question means it. One line tall: it reads as a word. */
+.sk-ref { display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 5px 0 2px; vertical-align: -4px; border-radius: 5px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); color: var(--ink); font-family: var(--font-mono); font-size: var(--t-11); line-height: 1; white-space: nowrap; }
+.sk-ref img { width: 14px; height: 14px; object-fit: cover; border-radius: 3px; }
+/* Unselectable, or a press on it starts dragging its text and not the chip. */
+.sk-write .sk-ref { cursor: grab; user-select: none; }
 .sk-field textarea { display: block; width: 100%; resize: none; border: 0; background: transparent; padding: 10px 12px 4px; font-family: var(--font-body); font-size: var(--t-14); line-height: 1.43; min-height: calc(3lh + 14px); max-height: calc(8lh + 14px); color: var(--ink); outline: none; }
 .sk-field textarea::placeholder { color: var(--ink-3); }
 .sk-field textarea:disabled { color: var(--ink-3); }
@@ -172,15 +210,18 @@
 /* The aiming tools and Send are fixed points of the row: without this they
    are flex items like any other and give up their pixels before the chip
    does, which is the wrong thing to lose first. */
-.sk-toolrow .sk-iconbtn, .sk-toolrow .sk-send, .sk-toolrow .sk-len { flex: none; }
+.sk-toolrow .sk-iconbtn, .sk-toolrow .sk-send { flex: none; }
 /* Answer length, beside the model chip: effort tunes how hard the model
-   thinks, this tunes how much it says. Five inline stops left the chip about
-   40px, which ellipsised every model name to three letters; one button with
-   the current stop keeps the name readable, and its menu names each stop. */
-.sk-len { flex: none; display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 8px 0 7px; margin-left: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-family: var(--font-ui); font-weight: 700; font-size: var(--t-12); font-variant-numeric: tabular-nums; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+   thinks, this tunes how much it says. When the row is short of room its word
+   goes before the model's name loses a letter: it wraps, whole, to a second
+   line that the button's height hides, and the coloured icon still says that
+   something is set. The huge factor is so the name's share of the shrinking
+   rounds to nothing: a hundredth of a pixel is enough for an ellipsis. */
+.sk-len { flex: 0 99999 auto; min-width: 30px; overflow: hidden; display: inline-flex; flex-wrap: wrap; align-items: center; align-content: flex-start; justify-content: center; line-height: 26px; gap: 0 4px; height: 28px; padding: 0 8px 0 7px; margin-left: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); font-family: var(--font-ui); font-weight: 700; font-size: var(--t-12); font-variant-numeric: tabular-nums; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .sk-len:hover { background: var(--surface-3); color: var(--ink); }
+.sk-len.is-set { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
 .sk-len[aria-expanded="true"] { border-color: var(--line-strong); color: var(--ink); }
-.sk-len .sk-ico { width: 14px; height: 14px; }
+.sk-len .sk-ico { width: 14px; height: 14px; margin-block: 6px; }
 @container (max-width: 380px) {
   .sk-toolrow .sk-chip-model { margin-left: 2px; padding: 0 6px; }
   .sk-toolrow .sk-chip-model .chev { display: none; }
@@ -198,7 +239,10 @@
 .sk-hint .clear .sk-ico { width: 12px; height: 12px; }
 .sk-hint .clear:hover { color: var(--ink); background: var(--surface-2); }
 .sk-hint .clear:disabled { opacity: .4; cursor: default; background: transparent; color: var(--ink-3); }
-.sk-hint kbd { font-family: var(--font-mono); font-size: 10px; padding: 0 4px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--surface); color: var(--ink-2); }
+/* Whether the page's text goes with the question. On is worth noticing; off is
+   the resting state, and reads like the rest of the row. */
+.sk-hint .pg { margin-left: -6px; }
+.sk-hint .pg[aria-checked="true"] { color: var(--accent-ink); }
 
 /* ---------- status strip ---------- */
 .sk-strip { display: flex; align-items: center; gap: 8px; padding: 7px 12px; font-size: var(--t-12); font-family: var(--font-ui); font-weight: 500; color: var(--ink); border-top: 1px solid var(--line); }
@@ -206,6 +250,8 @@
 .sk-strip.is-offline { background: var(--bad-soft); } .sk-strip.is-offline .sk-ico { color: var(--bad); }
 .sk-strip.is-degraded { background: var(--warn-soft); } .sk-strip.is-degraded .sk-ico { color: var(--warn); }
 .sk-strip.is-ok { background: var(--ok-soft); } .sk-strip.is-ok .sk-ico { color: var(--ok); }
+/* Inside the composer, about what is in it. */
+.sk-strip.is-inset { border: 0; border-radius: var(--r-ctl); padding: 5px 6px 5px 10px; }
 .sk-strip .cnt { font-family: var(--font-mono); font-weight: 400; color: var(--ink-2); }
 .sk-strip .act { margin-left: auto; }
 .sk-strip .act + .act { margin-left: 0; }
@@ -244,17 +290,31 @@
 .sk-switcher .search { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
 .sk-switcher .search input { flex: 1; border: 0; background: transparent; outline: none; font-family: var(--font-body); font-size: var(--t-13); color: var(--ink); }
 .sk-switcher .search input::placeholder { color: var(--ink-3); }
-.sk-switcher .list { max-height: 380px; overflow-y: auto; padding: 6px; }
+/* One runtime at a time. Wraps, because a row that scrolls hides its last
+   entries from anyone with a mouse. */
+.sk-switcher .rts { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.sk-switcher .rts button { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--ink-2); font-family: var(--font-ui); font-weight: 600; font-size: var(--t-12); white-space: nowrap; }
+.sk-switcher .rts button:hover { border-color: var(--line-strong); color: var(--ink); }
+.sk-switcher .rts button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+/* On a short pane it is the list that gives way, never the rows around it. */
+.sk-switcher .srv, .sk-switcher .search, .sk-switcher .effort, .sk-switcher .foot { flex: none; }
+.sk-switcher .list { flex: 0 1 auto; min-height: 0; max-height: 380px; overflow-y: auto; padding: 0 6px 6px; scroll-padding-top: 30px; }
+/* Which runtime a row starts is the thing that must not scroll away. */
+.sk-switcher .list .sk-group { position: sticky; top: 0; z-index: 1; background: var(--surface); }
+.sk-group .of { font-family: var(--font-mono); font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
 .sk-group { justify-content: space-between; padding: 8px 8px 4px; font-family: var(--font-ui); font-size: var(--t-11); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
 .sk-group .sk-ico { width: 12px; height: 12px; }
 .sk-group > span { display: inline-flex; align-items: center; gap: 6px; }
 .sk-seg.mini button { height: 20px; padding: 0 7px; font-size: 10px; letter-spacing: 0; text-transform: none; }
 .sk-model .prov { color: var(--ink-3); font-weight: 500; flex: 0 20 auto; min-width: 0; }
-.sk-switcher .effort { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); font-family: var(--font-ui); font-weight: 600; font-size: var(--t-12); color: var(--ink-2); }
-.sk-switcher .effort small { display: block; font-family: var(--font-mono); font-weight: 400; font-size: 10px; color: var(--ink-3); }
+/* Wraps: omp has eight levels, which leave the label no room beside them. */
+.sk-switcher .effort { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); font-family: var(--font-ui); font-weight: 600; font-size: var(--t-12); color: var(--ink-2); }
+.sk-switcher .effort small { display: block; white-space: nowrap; font-family: var(--font-mono); font-weight: 400; font-size: 10px; color: var(--ink-3); }
 .sk-model { width: 100%; display: grid; grid-template-columns: 8px 1fr auto auto; align-items: center; gap: 10px; padding: 7px 8px; border: 0; border-radius: var(--r-ctl); background: transparent; text-align: left; color: var(--ink); }
 .sk-model:hover { background: var(--surface-2); }
 .sk-model[aria-checked="true"] { background: var(--surface-2); }
+/* Where the arrow keys are, while the focus stays in the search field. */
+.sk-model.is-active { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--focus); }
 .sk-model .nm { font-family: var(--font-ui); font-weight: 600; font-size: var(--t-13); display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sk-model .nm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The provider repeats down the whole group, the model name is what tells
@@ -289,11 +349,10 @@
 /* a short menu of radio choices, rising from a composer control */
 .sk-menu { width: 248px; display: flex; flex-direction: column; padding: 6px; }
 .sk-menu .hd { padding: 6px 8px 4px; font-family: var(--font-ui); font-size: var(--t-11); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
-.sk-menu button { display: grid; grid-template-columns: 22px 1fr 14px; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink); text-align: left; font-family: var(--font-ui); font-weight: 600; font-size: var(--t-13); }
+.sk-menu button { display: grid; grid-template-columns: 1fr 14px; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--ink); text-align: left; font-family: var(--font-ui); font-weight: 600; font-size: var(--t-13); }
 .sk-menu button:hover, .sk-menu button:focus-visible { background: var(--surface-2); }
 .sk-menu button[aria-checked="true"] { background: var(--surface-2); }
-.sk-menu .n { display: inline-grid; place-items: center; width: 22px; height: 20px; border-radius: 4px; background: var(--surface-3); color: var(--ink-2); font-size: var(--t-11); font-variant-numeric: tabular-nums; }
-.sk-menu button[aria-checked="true"] .n { background: var(--ink); color: var(--surface); }
+.sk-menu small { display: block; margin-top: 1px; font-family: var(--font-body); font-weight: 400; font-size: var(--t-12); color: var(--ink-2); }
 .sk-menu .chk { width: 14px; height: 14px; visibility: hidden; }
 .sk-menu button[aria-checked="true"] .chk { visibility: visible; }
 .sk-menu .note { padding: 6px 8px 4px; font-size: var(--t-12); color: var(--ink-2); line-height: 1.4; }
@@ -346,6 +405,8 @@
 /* A picked selector can be longer than the pane; the message gives way
    rather than pushing the dismiss button off the edge. */
 .sk-toast > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Unless it is telling them what to do about something: that has to be read. */
+.sk-toast.is-long { border-radius: var(--r-card); width: max-content; white-space: normal; line-height: 1.4; }
 .sk-toast .sk-ico, .sk-toast .undo { flex: none; }
 .sk-toast .sk-ico { color: var(--inverse-accent); }
 .sk-toast code { font-weight: 400; color: var(--inverse-accent); }
@@ -378,7 +439,7 @@
 .sk-settings.is-open { transform: none; }
 .sk-settings .hd { flex: none; height: var(--topbar-h); display: flex; align-items: center; gap: 6px; padding: 0 8px 0 6px; border-bottom: 1px solid var(--line); }
 .sk-settings .hd h2 { margin: 0; font-family: var(--font-ui); font-weight: 700; font-size: var(--t-14); letter-spacing: -0.01em; }
-.sk-settings .bd { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 0 24px; }
+.sk-settings .bd { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 6px 0 8px; }
 .sk-set-section { padding: 14px 14px 6px; }
 .sk-set-section h3 { margin: 0 0 8px; font-family: var(--font-ui); font-size: var(--t-11); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .sk-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 40px; padding: 8px 0; border-bottom: 1px solid var(--line-2); }
@@ -389,6 +450,18 @@
 .sk-row .lbl { flex: 1 1 200px; min-width: 0; }
 .sk-row .lbl b { display: block; font-family: var(--font-ui); font-weight: 600; font-size: var(--t-13); color: var(--ink); }
 .sk-row .lbl small { display: block; font-size: var(--t-12); color: var(--ink-2); margin-top: 1px; }
+/* The sheet's labels are a word or two, so its controls stay beside them. */
+.sk-settings .sk-row .lbl { flex-basis: 110px; }
+.sk-row .lbl small.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-row .lbl .sk-dot { display: inline-block; vertical-align: 1px; margin-right: 4px; }
+/* A row that is itself the way to somewhere else. */
+.sk-navrow { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--line-2); background: transparent; color: var(--ink); text-align: left; }
+.sk-navrow:last-child { border-bottom: 0; }
+.sk-navrow b { font-family: var(--font-ui); font-weight: 600; font-size: var(--t-13); }
+.sk-navrow small { flex: 1; min-width: 0; text-align: right; font-size: var(--t-12); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-navrow .sk-dot { display: inline-block; vertical-align: 1px; margin-right: 4px; }
+.sk-navrow .sk-ico { flex: none; width: 15px; height: 15px; color: var(--ink-3); }
+.sk-navrow:hover b { text-decoration: underline; text-underline-offset: 2px; }
 .sk-seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--surface-3); }
 .sk-seg button { height: 26px; padding: 0 10px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-2); font-family: var(--font-ui); font-weight: 600; font-size: var(--t-12); display: inline-flex; align-items: center; gap: 5px; }
 /* The chosen option is told apart by more than a fill 1.2:1 off the track:
@@ -413,9 +486,6 @@
 .sk-provider .glyph .sk-ico { width: 14px; height: 14px; }
 .sk-provider b { font-family: var(--font-ui); font-weight: 600; font-size: var(--t-13); display: block; }
 .sk-provider small { display: block; font-family: var(--font-mono); font-size: var(--t-11); color: var(--ink-3); }
-.sk-shortcut { display: flex; align-items: center; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid var(--line-2); font-size: var(--t-13); }
-.sk-shortcut:last-child { border-bottom: 0; }
-.sk-shortcut kbd { font-family: var(--font-mono); font-size: var(--t-11); padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); color: var(--ink-2); margin-left: 3px; }
 
 /* ---------- chat history ---------- */
 .sk-hist-group h3 { display: flex; align-items: baseline; gap: 8px; }
@@ -441,7 +511,9 @@
 .sk-hist-empty { padding: 32px 16px; text-align: center; color: var(--ink-3); font-size: var(--t-13); }
 
 /* ---------- empty / first run ---------- */
-.sk-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; }
+/* Scrolls when the pane is short: centred alone, it spilled over the composer. */
+.sk-empty > * { flex: none; }
+.sk-empty { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; padding: 24px; text-align: center; }
 .sk-empty .ring { width: 72px; height: 72px; color: var(--line-strong); }
 .sk-empty .ring .sk-ico { width: 72px; height: 72px; stroke-width: 1; }
 .sk-empty .ring .sk-ico .aim { stroke: var(--accent); }
@@ -498,6 +570,8 @@
 .sk-opt-nav a { display: block; padding: 7px 10px; border-radius: var(--r-ctl); font-family: var(--font-ui); font-weight: 600; font-size: var(--t-13); color: var(--ink-2); text-decoration: none; }
 .sk-opt-nav a:hover { background: var(--surface-2); color: var(--ink); }
 .sk-opt-nav a.on { background: var(--surface); color: var(--ink); box-shadow: inset 2px 0 0 var(--ink); }
+.sk-opt-nav .srv { color: var(--ink); text-align: left; cursor: pointer; }
+.sk-opt-nav .srv:hover { border-color: var(--line-strong); }
 .sk-opt-nav .srv { margin-top: 18px; padding: 10px; border-radius: var(--r-card); border: 1px solid var(--line); background: var(--surface); font-family: var(--font-ui); font-weight: 600; font-size: var(--t-12); display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; align-items: center; }
 .sk-opt-nav .srv small { grid-column: 2; font-weight: 400; color: var(--ink-3); font-size: var(--t-11); }
 .sk-opt-main { margin-left: 284px; max-width: 760px; padding: 32px 32px 80px 0; display: flex; flex-direction: column; gap: 20px; }
@@ -509,22 +583,23 @@
 .sk-opt-section a:not(.sk-btn) { color: var(--focus); text-underline-offset: 2px; }
 .sk-opt-section .sk-row { gap: 10px; }
 .sk-opt-section .sk-row .grow { flex: 1; }
-.sk-tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-card); margin: 8px 0; }
-.sk-table { width: 100%; border-collapse: collapse; font-size: var(--t-13); }
-.sk-table th { text-align: left; padding: 8px 12px; font-family: var(--font-ui); font-size: var(--t-11); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); background: var(--surface-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
-.sk-table td { padding: 9px 12px; border-bottom: 1px solid var(--line-2); vertical-align: middle; white-space: nowrap; }
-.sk-table tr:last-child td { border-bottom: 0; }
-.sk-table td b { font-family: var(--font-ui); font-weight: 600; display: block; }
-.sk-table td small { display: block; font-size: var(--t-11); color: var(--ink-3); }
-.sk-table td.mono, .sk-table .mono { font-family: var(--font-mono); font-size: var(--t-12); color: var(--ink-2); white-space: normal; overflow-wrap: anywhere; }
-/* Without a floor a path column broke one character per line on a narrow
-   window; now the table scrolls sideways inside .sk-tablewrap instead. */
-.sk-table td.mono { min-width: 18ch; }
-.sk-table td .sk-dot { margin-right: 6px; vertical-align: 1px; }
-.sk-table .glyph { width: 24px; height: 24px; border-radius: 6px; display: inline-grid; place-items: center; background: var(--surface-2); color: var(--ink-2); }
-.sk-table .glyph .sk-ico { width: 14px; height: 14px; }
-.sk-table td:last-child { text-align: right; }
-.sk-table .kbds kbd { font-family: var(--font-mono); font-size: var(--t-11); padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); color: var(--ink-2); margin-right: 3px; }
+/* A second heading inside a section, with its one action at the end. */
+.sk-opt-sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 18px 0 4px; padding-top: 16px; border-top: 1px solid var(--line); }
+.sk-opt-section .sk-row:has(+ .sk-opt-sub) { border-bottom: 0; }
+.sk-opt-section .sk-opt-sub h3 { margin: 0; font-size: var(--t-14); }
+.sk-opt-section .sk-rt { grid-template-columns: 24px minmax(0, 1fr) auto; }
+.sk-opt-section .sk-rt b { overflow-wrap: anywhere; }
+.sk-opt-section .sk-rt .sk-chks { margin-top: 6px; }
+.sk-opt-section .acts { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.sk-opt-section .sk-rt .acts small { font-family: var(--font-body); font-size: var(--t-12); color: var(--ink-2); }
+.sk-opt-section .sk-form { margin: 6px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-card); }
+.sk-opt-section .sk-form .lbl { display: flex; flex-direction: column; gap: 5px; font-family: var(--font-ui); font-weight: 600; font-size: var(--t-12); color: var(--ink-2); }
+.sk-opt-section .sk-chk { height: 24px; padding: 0 9px; }
+.sk-opt-section code { font-family: var(--font-mono); font-size: var(--t-12); }
+.sk-opt-err { margin: 6px 0; font-size: var(--t-12); color: var(--bad); overflow-wrap: anywhere; }
+.sk-quiet { margin: 8px 0; font-size: var(--t-12); color: var(--ink-2); }
+.sk-kbd { font-family: var(--font-mono); font-size: var(--t-12); padding: 2px 7px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); color: var(--ink-2); }
+.sk-logs { margin: 6px 0; max-height: 320px; overflow: auto; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-card); font-family: var(--font-mono); font-size: var(--t-11); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sk-chks .sk-chk .sk-ctx-x { margin: 0 -4px 0 2px; }
 /* setup checklist */
 .sk-setup { border: 1px solid var(--accent-line); background: var(--accent-soft); border-radius: var(--r-card); padding: 12px 14px; margin: 0 0 18px; display: flex; flex-direction: column; gap: 8px; }

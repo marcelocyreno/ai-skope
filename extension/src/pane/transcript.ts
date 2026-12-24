@@ -10,6 +10,7 @@
  * blockquote under the turn that carried them: an answer read without knowing
  * what it was aimed at is a different answer.
  */
+import { imageNumber } from "@/pane/refs";
 import type { Chat, ContextItem, Message } from "@/api/types";
 
 const at = (ms: number) =>
@@ -19,19 +20,20 @@ const on = (ms: number) =>
   new Date(ms).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" });
 
 /** How a piece of context reads on one line — the chip's label, in text. */
-export function contextLine(item: ContextItem): string {
+export function contextLine(item: ContextItem, image = 1): string {
   if (item.type === "element") {
     const size = item.rect?.length === 2 ? ` · ${item.rect[0]} × ${item.rect[1]}` : "";
     return `${item.selector ?? "element"}${size}`;
   }
   if (item.type === "file") return item.path ?? item.title ?? "file";
+  if (item.type === "image") return `Image ${image}`;
   return `“${item.quote ?? ""}”`;
 }
 
 /** One turn: who, when, what it was aimed at, and what was said. */
 export function turnMarkdown(m: Message): string {
   const who = m.role === "user" ? "You" : (m.model ?? "AI Skope");
-  const context = (m.context ?? []).map((c) => `> ${contextLine(c)}`).join("\n");
+  const context = (m.context ?? []).map((c, i, all) => `> ${contextLine(c, imageNumber(all, i))}`).join("\n");
   // A turn that failed is part of the record; a transcript that drops it lies.
   const body = [m.text.trim(), m.error ? `*${m.error}*` : ""].filter(Boolean).join("\n\n");
   return [`## ${who} — ${at(m.createdAt)}`, context, body].filter(Boolean).join("\n\n");

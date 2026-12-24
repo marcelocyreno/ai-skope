@@ -46,6 +46,19 @@ export function unpackedExtensionId(dir: string): string {
   return [...hash].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
 }
 
+/**
+ * A port nobody holds, from the system. One picked at random now and then was
+ * another run's, or a preview server's: that server answered the health check,
+ * and then refused a pairing code it had never issued.
+ */
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  await new Promise<void>((r) => probe.listen(0, "127.0.0.1", r));
+  const { port } = probe.address() as { port: number };
+  await new Promise((r) => probe.close(r));
+  return port;
+}
+
 async function waitFor(check: () => Promise<boolean> | boolean, ms = 20000): Promise<void> {
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
@@ -58,7 +71,7 @@ async function waitFor(check: () => Promise<boolean> | boolean, ms = 20000): Pro
 export const test = base.extend<{ harness: Harness }>({
   harness: async ({}, use) => {
     const work = mkdtempSync(join(tmpdir(), "skope-e2e-"));
-    const port = 7400 + Math.floor(Math.random() * 200);
+    const port = await freePort();
     const serverUrl = `http://127.0.0.1:${port}`;
 
     // A scratch HOME so the developer's real config, database and keychain

@@ -13,11 +13,20 @@ import type { ModelOption, Selection } from "@/api/types";
  * models all render as `accounts/fi…`. The last segment is the name; the path
  * in front of it is addressing, and belongs in the tooltip.
  *
- * An id that is not a path — `opus`, `gpt-5.5` — is already the name.
+ * An id that is not a path — `gpt-5.5` — is already the name, but for
+ * Anthropic's, which spell the version with dashes: claude-opus-5-6 is what
+ * everyone calls Opus 5.6.
  */
 export function shortModel(id: string): string {
-  return id.split("/").filter(Boolean).pop() ?? id;
+  const name = id.split("/").filter(Boolean).pop() ?? id;
+  const claude = /^claude-([a-z]+)-(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(name);
+  if (!claude) return name;
+  const [, family, major, minor] = claude;
+  return `${family[0].toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}`;
 }
+
+/** What to call an option: the version behind an alias, once it is known. */
+export const optionName = (o: ModelOption): string => shortModel(o.resolved || o.model);
 
 /**
  * The same, for a label the server already assembled as `provider / model`:
@@ -28,11 +37,28 @@ export function shortModelLabel(label: string): string {
   return label.split(" / ").map(shortModel).join(" / ");
 }
 
+/** The mark each runtime goes by, wherever it is named. */
+export function runtimeGlyph(runtime = ""): string {
+  if (runtime.startsWith("claude")) return "r-claude-code";
+  if (runtime.startsWith("codex")) return "r-codex";
+  if (runtime.startsWith("opencode")) return "r-opencode";
+  if (runtime.startsWith("omp")) return "r-omp";
+  if (runtime.startsWith("pi")) return "r-pi";
+  return "i-server";
+}
+
+/** Whether an option and a selection name the same model. */
+export function sameModel(a: Selection | ModelOption | null, b: Selection | ModelOption | null): boolean {
+  return !!a && !!b && a.runtime === b.runtime && a.model === b.model && (a.provider ?? "") === (b.provider ?? "");
+}
+
 interface ModelStore {
   options: ModelOption[];
   selection: Selection | null;
   /** What the server has stored as the default — what a fresh pane starts on. */
   stored: Selection | null;
+  /** The last few models chosen, newest first. */
+  recent: Selection[];
   loading: boolean;
   error: string;
 }
@@ -41,6 +67,7 @@ export const models = reactive<ModelStore>({
   options: [],
   selection: null,
   stored: null,
+  recent: [],
   loading: false,
   error: "",
 });
@@ -74,12 +101,29 @@ function asSelection(opt: ModelOption | undefined): Selection | null {
   return { runtime: opt.runtime, provider: opt.provider, model: opt.model };
 }
 
+const RECENT_KEY = "recentModels";
+const RECENT_MAX = 4;
+
+async function loadRecent(): Promise<void> {
+  // The store is also driven by tests, where there is no browser to remember.
+  const got = await globalThis.chrome?.storage?.local.get(RECENT_KEY);
+  const list = got?.[RECENT_KEY];
+  if (Array.isArray(list)) models.recent = list as Selection[];
+}
+
+function remember(opt: ModelOption): void {
+  const entry = { runtime: opt.runtime, provider: opt.provider, model: opt.model };
+  models.recent = [entry, ...models.recent.filter((r) => !sameModel(r, entry))].slice(0, RECENT_MAX);
+  // A plain copy: chrome.storage cannot clone a reactive proxy.
+  void globalThis.chrome?.storage?.local.set({ [RECENT_KEY]: JSON.parse(JSON.stringify(models.recent)) });
+}
+
 export async function loadModels(): Promise<void> {
   models.loading = true;
   models.error = "";
   loadedSignature = runtimeSignature();
   try {
-    const out = await api().models();
+    const [out] = await Promise.all([api().models(), loadRecent().catch(() => {})]);
     models.options = out.models ?? [];
     models.stored = out.default ?? null;
     // A runtime switched off in settings must not stay selected, or the
@@ -110,17 +154,24 @@ export async function refreshForRuntimes(): Promise<void> {
   await loadModels();
 }
 
+/**
+ * Effort comes along only when the new runtime has a level by that name. Each
+ * has its own scale, and the level goes straight onto the agent's command
+ * line: Claude Code's "xhigh" carried over to Codex failed every turn.
+ */
 export function selectModel(opt: ModelOption): void {
+  const effort = models.selection?.effort;
   models.selection = {
     runtime: opt.runtime,
     provider: opt.provider,
     model: opt.model,
-    effort: models.selection?.effort,
+    effort: effort && opt.effortLevels?.includes(effort) ? effort : undefined,
   };
+  remember(opt);
 }
 
 export function setEffort(effort: string): void {
-  if (models.selection) models.selection.effort = effort;
+  if (models.selection) models.selection.effort = effort || undefined;
 }
 
 export async function setDefaultModel(sel: Selection): Promise<void> {
@@ -130,16 +181,40 @@ export async function setDefaultModel(sel: Selection): Promise<void> {
 
 /** The option matching the current selection, for the chip and the switcher. */
 export const currentOption = computed<ModelOption | undefined>(() =>
-  models.options.find(
-    (o) =>
-      o.runtime === models.selection?.runtime &&
-      o.model === models.selection?.model &&
-      (o.provider ?? "") === (models.selection?.provider ?? ""),
-  ),
+  models.options.find((o) => sameModel(o, models.selection)),
 );
+
+/**
+ * Why the selected model cannot be sent an image, or "" when it can — or when
+ * nobody knows, in which case the model gets to say so itself.
+ */
+export const imageProblem = computed<string>(() => {
+  const sel = models.selection;
+  if (!sel) return "";
+  const rt = connection.runtimes.find((r) => r.id === sel.runtime);
+  if (rt && rt.images === undefined) return "Update AI Skope Server to send images";
+  if (rt && !rt.images) return `${rt.name} can't be sent images`;
+  if (currentOption.value?.images === "no") return `${shortModel(sel.model)} can't see images`;
+  return "";
+});
 
 /** Effort levels offered by the selected runtime, empty when unsupported. */
 export const effortLevels = computed<string[]>(() => currentOption.value?.effortLevels ?? []);
+
+/**
+ * The effort choices as shown. None chosen is a choice too — the agent goes by
+ * its own setting — and there was no way back to it once a level was picked.
+ * An agent with an "auto" of its own already offers the like.
+ */
+export function effortChoices(levels: string[]): { value: string; label: string }[] {
+  const all = levels.map((l) => ({ value: l, label: l }));
+  return levels.length && !levels.includes("auto") ? [{ value: "", label: "auto" }, ...all] : all;
+}
+
+/** The effort in force, in a word; empty where there is none to speak of. */
+export const effortLabel = computed(
+  () => effortChoices(effortLevels.value).find((c) => c.value === (models.selection?.effort ?? ""))?.label ?? "",
+);
 
 /**
  * The effort worth storing with the selection: a runtime that reports no
@@ -174,7 +249,7 @@ export const selectionIsDefault = computed<boolean>(() => {
 /**
  * Stores what the switcher currently has selected as the default, so the
  * moment a user picks a model is the moment they can keep it — the same act
- * that previously meant Settings → Server & runtimes → Default model.
+ * that previously meant Settings → Models → Default model.
  *
  * All four fields travel. `Selection` carries runtime, provider, model and
  * effort, the options page saves all four together, and saving three here
@@ -206,14 +281,49 @@ export const modelStatus = computed<"ok" | "degraded" | "offline">(() => {
   return option.status;
 });
 
-/** Options grouped for the switcher: runtimes, with the agent family together. */
-export const groupedOptions = computed(() => {
-  const groups = new Map<string, { key: string; label: string; options: ModelOption[] }>();
-  for (const o of models.options) {
-    const key = o.group || o.runtime;
-    const label = o.group ? "pi · omp · opencode" : o.runtimeName;
-    if (!groups.has(key)) groups.set(key, { key, label, options: [] });
+export interface ModelGroup {
+  key: string;
+  runtime: string;
+  runtimeName: string;
+  provider: string;
+  options: ModelOption[];
+}
+
+/**
+ * Options grouped the way they are told apart: by runtime, then provider.
+ *
+ * pi, omp and opencode used to share one group, and all three can reach the
+ * same model, so the list held rows that read exactly alike and nothing said
+ * which agent each would start.
+ */
+export function groupOptions(options: ModelOption[]): ModelGroup[] {
+  const groups = new Map<string, ModelGroup>();
+  for (const o of options) {
+    const provider = o.provider ?? "";
+    const key = `${o.runtime}/${provider}`;
+    if (!groups.has(key)) {
+      groups.set(key, { key, runtime: o.runtime, runtimeName: o.runtimeName, provider, options: [] });
+    }
     groups.get(key)!.options.push(o);
   }
   return [...groups.values()];
-});
+}
+
+/**
+ * The options matching what was typed. Every word has to appear somewhere in
+ * the row, in any order, so "pi flash" finds pi's flash models rather than
+ * looking for a model with that phrase in its name.
+ */
+export function searchOptions(options: ModelOption[], query: string): ModelOption[] {
+  const words = query.toLowerCase().split(/[\s/]+/).filter(Boolean);
+  if (words.length === 0) return options;
+  return options.filter((o) => {
+    const text = [o.runtime, o.runtimeName, o.provider, o.model, optionName(o)].join(" ").toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+}
+
+/** The recent choices that can still be made. */
+export const recentOptions = computed<ModelOption[]>(() =>
+  models.recent.flatMap((r) => models.options.find((o) => sameModel(o, r)) ?? []),
+);

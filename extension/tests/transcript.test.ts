@@ -115,3 +115,9 @@ describe("the whole chat", () => {
     expect(chatMarkdown(null, [])).toContain("# AI Skope chat");
   });
 });
+
+it("names images the way the question does", () => {
+  const image = { type: "image" as const };
+  const out = turnMarkdown(message({ role: "user", text: "[Image 2]?", context: [image, { type: "text", quote: "q" }, image] }));
+  expect(out).toContain("> Image 1\n> “q”\n> Image 2");
+});

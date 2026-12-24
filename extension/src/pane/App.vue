@@ -12,8 +12,18 @@
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { connection, initConnection, stopConnection } from "@/stores/connection";
 import { loadModels, refreshForRuntimes } from "@/stores/models";
-import { chat, openForCurrentPage, newChat, addContext, send, rememberPageConsent, pageConsentGiven, pageDecided } from "@/stores/chat";
-import { page, refreshActiveTab, watchActiveTab, pickElement, cancelPick, readSelection, syncContentScripts } from "@/stores/page";
+import {
+  chat,
+  openForCurrentPage,
+  newChat,
+  addContext,
+  send,
+  loadPageDecisions,
+  rememberPageConsent,
+  pageDecision,
+  shouldAskAboutPage,
+} from "@/stores/chat";
+import { ensureAccess, isBlocked, page, refreshActiveTab, watchActiveTab, isRestricted, pickElement, cancelPick, readSelection, syncContentScripts } from "@/stores/page";
 import { showToast } from "@/stores/toast";
 import { announcement } from "@/stores/announce";
 import { escapeHtml } from "@/pane/markdown";
@@ -22,7 +32,7 @@ import type { ContextItem, FileEntry } from "@/api/types";
 
 import TopBar from "./components/TopBar.vue";
 import Thread from "./components/Thread.vue";
-import Composer from "./components/Composer.vue";
+import Composer, { type PageText } from "./components/Composer.vue";
 import ModelSwitcher from "./components/ModelSwitcher.vue";
 import LengthMenu from "./components/LengthMenu.vue";
 import FilePicker from "./components/FilePicker.vue";
@@ -86,7 +96,7 @@ onMounted(async () => {
     });
   });
 
-  await initConnection();
+  await Promise.all([initConnection(), loadPageDecisions()]);
   if (ready.value) {
     await Promise.all([loadModels(), openForCurrentPage()]);
   }
@@ -140,17 +150,31 @@ watch(
  * so silence is what makes it queue the action for the next one instead.
  */
 function onRuntimeMessage(
-  msg: { kind?: string; action?: string; selection?: ContextItem },
-  _sender: chrome.runtime.MessageSender,
+  msg: { kind?: string; action?: string; selection?: ContextItem; command?: string },
+  sender: chrome.runtime.MessageSender,
   sendResponse: (reply: unknown) => void,
 ): undefined {
+  if (msg?.kind === "skope:command" && msg.command) {
+    sendResponse({ received: true });
+    void runCommand(msg.command);
+    return;
+  }
+  if (msg?.kind === "skope:selection-bar") {
+    const s = connection.settings;
+    sendResponse({ show: !!s?.selectionBar && !isBlocked(s.blockedHosts, sender.tab?.url) });
+    return;
+  }
   if (msg?.kind !== "skope:selection-action" || !msg.selection) return;
-  applySelectionAction(msg.action ?? "add", msg.selection);
+  applySelectionAction(msg.action ?? "add", msg.selection, sender.tab?.url);
   sendResponse({ received: true });
   return;
 }
 
-function applySelectionAction(action: string, selection: ContextItem) {
+function applySelectionAction(action: string, selection: ContextItem, from?: string) {
+  if (isBlocked(connection.settings?.blockedHosts, from)) {
+    showToast("This site is on your blocked list", { icon: "i-shield" });
+    return;
+  }
   addContext(selection);
   showToast("Added the selection to context", { icon: "i-select-text" });
   if (action === "ask") composer.value?.focus();
@@ -175,10 +199,22 @@ async function drainPending() {
   const cmd = fresh(got.pendingCommand as { command: string; at?: number } | undefined);
   const action = fresh(got.pendingAction as { action: string; selection: ContextItem; at?: number } | undefined);
   if (action?.selection) applySelectionAction(action.action, action.selection);
-  if (cmd?.command === "pick-element") await doPick();
-  if (cmd?.command === "add-selection") await doSelection();
-  if (cmd?.command === "new-chat") await doNewChat();
-  if (cmd?.command === "copy-last-answer") await copyLastAnswer();
+  if (cmd) await runCommand(cmd.command);
+}
+
+/** A keyboard shortcut, whether it opened the pane or found it open. */
+async function runCommand(command: string) {
+  if (command === "pick-element") await doPick();
+  if (command === "add-selection") await doSelection();
+  if (command === "new-chat") await doNewChat();
+  if (command === "copy-last-answer") await copyLastAnswer();
+}
+
+/** Why the page could not be read, when there is a reason. */
+function explainPage(): boolean {
+  if (!page.error) return false;
+  showToast(escapeHtml(page.error), { icon: "i-alert", ms: 6000 });
+  return true;
 }
 
 /**
@@ -202,15 +238,20 @@ async function copyLastAnswer() {
 async function doPick() {
   overlay.value = "none";
   const item = await pickElement();
-  if (!item) return;
+  if (!item) {
+    explainPage(); // silent only when the user pressed Esc
+    return;
+  }
   addContext(item);
-  showToast(`Added <code>${item.selector}</code> to context`, { icon: "i-reticle" });
+  // The page chose its own ids and class names, so they are text here.
+  showToast(`Added <code>${escapeHtml(item.selector ?? "")}</code> to context`, { icon: "i-reticle" });
   composer.value?.focus();
 }
 
 async function doSelection() {
   const item = await readSelection();
   if (!item) {
+    if (explainPage()) return;
     showToast("Select some text on the page first", { icon: "i-select-text" });
     return;
   }
@@ -222,7 +263,7 @@ async function doSelection() {
 function chooseFile(f: FileEntry) {
   overlay.value = "none";
   addContext({ type: "file", path: f.path, title: `${f.dir} · ${Math.max(1, Math.round(f.size / 1024))} KB` });
-  showToast(`Added <code>${f.name}</code>`, { icon: "i-folder" });
+  showToast(`Added <code>${escapeHtml(f.name)}</code>`, { icon: "i-folder" });
   composer.value?.focus();
 }
 
@@ -235,7 +276,9 @@ async function doNewChat() {
 
 /**
  * Summarising is an explicit request for the whole page, so clicking it is the
- * consent — there is nothing to ask about. It still respects "never".
+ * consent — there is nothing to ask about. It is consent for this page only:
+ * nothing in "Summarize this page" says the rest of the site. It still
+ * respects "never".
  */
 async function summarize() {
   if (connection.settings?.pageAccess === "never") {
@@ -244,7 +287,6 @@ async function summarize() {
   }
   await refreshActiveTab().catch(() => {});
   chat.draft = "Summarize this page";
-  rememberPageConsent(page.url);
   await submitMessage({ includePage: true });
 }
 
@@ -265,16 +307,13 @@ async function submitMessage(opts: { includePage?: boolean } = {}) {
   // Settle which page this is before asking about it, so the question — and
   // the consent it records — belong to the page now on screen.
   await refreshActiveTab().catch(() => {});
-  const access = connection.settings?.pageAccess ?? "ask";
-  const hasContext = chat.tray.length > 0;
-  const decided = opts.includePage !== undefined;
-
-  if (!decided && access === "ask" && !hasContext && !pageDecided(page.url) && page.url) {
+  const readable = !isRestricted(page.url) && !isBlocked(connection.settings?.blockedHosts);
+  if (opts.includePage === undefined && readable && shouldAskAboutPage(connection.settings?.pageAccess ?? "ask")) {
     askingPage.value = true;
     return;
   }
   askingPage.value = false;
-  await send({ includePage: opts.includePage ?? pageConsentGiven(page.url) });
+  await send(opts);
 }
 
 async function answerWithPage() {
@@ -283,20 +322,71 @@ async function answerWithPage() {
 }
 
 async function answerWithoutPage() {
-  // Remember the no as well, so the question is asked once per page.
+  // Remember the no as well, so the question is asked once per site.
   rememberPageConsent(page.url, false);
   await submitMessage({ includePage: false });
 }
 
-function openOptions(section: string) {
-  void chrome.tabs.create({ url: chrome.runtime.getURL(`options.html#${section}`) });
+// The question is about the page on screen; on another one it is a new question.
+watch(() => page.url, () => (askingPage.value = false));
+
+/**
+ * Whether this page's text goes with the next question. It used to be decided
+ * once, in a strip that then disappeared: nothing showed the answer, and
+ * nothing could change it short of the settings.
+ */
+const pageText = computed<PageText>(() => {
+  const s = connection.settings;
+  if (s?.pageAccess === "never") {
+    return { on: false, locked: true, title: "Page access is set to Never in Settings" };
+  }
+  if (isBlocked(s?.blockedHosts)) return { on: false, locked: true, title: "This site is on your blocked list" };
+  if (!page.url || isRestricted(page.url)) return { on: false, locked: true, title: "This page can't be read" };
+  const on = pageDecision(page.url) ?? s?.pageAccess === "always";
+  return {
+    on,
+    locked: false,
+    title: on
+      ? `Page text goes with your questions on ${hostOf(page.url)}. Click to stop sending it`
+      : "Only what you attach is sent. Click to send this page's text too",
+  };
+});
+
+async function togglePageText() {
+  const on = !pageText.value.on;
+  // Asked for now, while there is a click to ask from, rather than at Send.
+  if (on && !(await ensureAccess())) {
+    explainPage();
+    return;
+  }
+  askingPage.value = false;
+  rememberPageConsent(page.url, on);
+}
+
+/** The switcher and its neighbours give the keyboard back to the field. */
+function closeOverlay() {
+  overlay.value = "none";
+  composer.value?.focus();
+}
+
+/** One settings tab: every link into it used to open another. */
+async function openOptions(section: string) {
+  const base = chrome.runtime.getURL("options.html");
+  const url = `${base}#${section}`;
+  const open = (await chrome.tabs.query({})).find((t) => t.url?.startsWith(base));
+  if (open?.id === undefined) {
+    await chrome.tabs.create({ url });
+    return;
+  }
+  await chrome.tabs.update(open.id, { active: true, url });
+  await chrome.windows.update(open.windowId, { focused: true });
 }
 
 /** Esc closes whatever is on top, including an armed picker. */
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== "Escape") return;
   if (page.picking) void cancelPick();
-  else if (overlay.value !== "none") overlay.value = "none";
+  else if (overlay.value !== "none") closeOverlay();
   else if (panel.value !== "none") panel.value = "none";
 }
 </script>
@@ -330,13 +420,20 @@ function onKeydown(e: KeyboardEvent) {
 
         <div v-if="askingPage" class="sk-strip is-ask" role="status">
           <Icon id="i-shield" />
-          <span>Send this page's text with your question?</span>
+          <span>Send page text with your questions on {{ hostOf(page.url) }}?</span>
           <button type="button" class="act" @click="answerWithPage()">Include page</button>
           <button type="button" class="act plain" @click="answerWithoutPage()">Without it</button>
         </div>
 
+        <div v-if="chat.error" class="sk-strip is-offline" role="alert">
+          <Icon id="i-alert" />
+          <span>Not sent: {{ chat.error }}</span>
+          <button type="button" class="act" @click="chat.error = ''">Dismiss</button>
+        </div>
+
         <Composer
           ref="composer"
+          :page-text="pageText"
           @submit="submitMessage()"
           :switcher-open="overlay === 'switcher'"
           :picker-open="overlay === 'files'"
@@ -346,19 +443,19 @@ function onKeydown(e: KeyboardEvent) {
           @files="overlay = overlay === 'files' ? 'none' : 'files'"
           @switcher="overlay = overlay === 'switcher' ? 'none' : 'switcher'"
           @length="overlay = overlay === 'length' ? 'none' : 'length'"
-          @clear="doNewChat()"
+          @page-text="togglePageText()"
         />
       </div>
 
       <div v-if="overlay !== 'none'" class="sk-scrim" @click="overlay = 'none'" />
       <div v-if="overlay === 'switcher'" class="sk-anchor is-pop">
-        <ModelSwitcher @close="overlay = 'none'" @manage="openOptions('providers')" />
+        <ModelSwitcher @close="closeOverlay()" @manage="openOptions('models')" />
       </div>
       <div v-if="overlay === 'files'" class="sk-anchor is-pop">
         <FilePicker @choose="chooseFile" @close="overlay = 'none'" @manage="openOptions('folders')" />
       </div>
       <div v-if="overlay === 'length'" class="sk-anchor is-pop is-end">
-        <LengthMenu @close="overlay = 'none'; composer?.focus()" />
+        <LengthMenu @close="closeOverlay()" />
       </div>
 
       <History v-if="panel === 'history'" @close="panel = 'none'" @new-chat="doNewChat()" />

@@ -4,7 +4,7 @@ import Icon from "./Icon.vue";
 </script>
 
 <template>
-  <div v-if="toast.message" class="sk-toast" role="status">
+  <div v-if="toast.message" class="sk-toast" :class="{ 'is-long': toast.icon === 'i-alert' }" role="status">
     <Icon :id="toast.icon" />
     <span v-html="toast.message" />
     <button v-if="toast.undoLabel" type="button" class="undo" @click="toast.onUndo?.()">

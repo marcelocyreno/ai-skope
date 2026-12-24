@@ -6,12 +6,13 @@
  */
 
 /**
- * How long an answer should be, on the composer's five-stop scale: 1 is a
- * sentence, 3 is short, 5 asks for the reasoning as well. 4 is neutral and
+ * How long an answer should be, on the server's five-stop scale: 1 is a
+ * sentence, 3 is short, 5 asks for the reasoning as well. 2 was two or three
+ * sentences, too near 3 to be worth telling apart. 4 is neutral and
  * says nothing to the model at all, so a control nobody touches leaves the
  * prompt exactly as the server would have built it.
  */
-export type Conciseness = 1 | 2 | 3 | 4 | 5;
+export type Conciseness = 1 | 3 | 4 | 5;
 
 export const CONCISENESS_NORMAL: Conciseness = 4;
 
@@ -26,9 +27,10 @@ export interface Settings {
   pageAccess: "ask" | "always" | "never";
   /** Sites the extension never reads. */
   blockedHosts: string[];
-  openAutomatically: boolean;
   /** Where the composer's answer-length control starts the next message. */
   conciseness: Conciseness;
+  /** Whether "Add to chat" and "Ask…" float above text selected in a page. */
+  selectionBar: boolean;
   /**
    * Whether AI Skope puts its entry in the page's right-click menu.
    * Off by default: the menu belongs to the page, and the pane's own
@@ -46,16 +48,23 @@ export const DEFAULTS: Settings = {
   textSize: "default",
   pageAccess: "ask",
   blockedHosts: [],
-  openAutomatically: false,
   conciseness: CONCISENESS_NORMAL,
+  selectionBar: true,
   contextMenu: false,
 };
 
 const KEY = "settings";
 
+/** Stored settings, with what is missing filled in and what is gone replaced. */
+function complete(stored?: Partial<Settings>): Settings {
+  const s = { ...DEFAULTS, ...stored };
+  if ((s.conciseness as number) === 2) s.conciseness = 3;
+  return s;
+}
+
 export async function loadSettings(): Promise<Settings> {
   const got = await chrome.storage.local.get(KEY);
-  return { ...DEFAULTS, ...((got[KEY] as Partial<Settings>) ?? {}) };
+  return complete(got[KEY] as Partial<Settings> | undefined);
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<Settings> {
@@ -68,7 +77,7 @@ export async function saveSettings(patch: Partial<Settings>): Promise<Settings> 
 export function onSettingsChanged(fn: (s: Settings) => void): () => void {
   const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
     if (area === "local" && changes[KEY]) {
-      fn({ ...DEFAULTS, ...(changes[KEY].newValue as Partial<Settings>) });
+      fn(complete(changes[KEY].newValue as Partial<Settings> | undefined));
     }
   };
   chrome.storage.onChanged.addListener(listener);

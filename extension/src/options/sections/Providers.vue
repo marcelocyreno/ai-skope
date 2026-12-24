@@ -1,155 +1,178 @@
 <script setup lang="ts">
 /**
- * Providers whose keys the server holds. The key is typed here but stored by
- * the server in the OS keychain; the browser only ever sees a masked form.
+ * API keys the server holds, for the agents that take one. The key is typed
+ * here but stored by the server in the OS keychain; the browser only ever sees
+ * a masked form.
  */
-import { ref, onMounted, computed, watch } from "vue";
-import { connection, api } from "@/stores/connection";
+import { ref, onMounted, computed } from "vue";
+import { api } from "@/stores/connection";
 import type { Capabilities, Provider, RuntimeInfo } from "@/api/types";
 import Icon from "@/pane/components/Icon.vue";
+import ConfirmButton from "../ConfirmButton.vue";
+
+const emit = defineEmits<{ (e: "changed"): void }>();
 
 const providers = ref<Provider[]>([]);
-const runtimes = ref<RuntimeInfo[]>([]);
+const agents = ref<RuntimeInfo[]>([]);
 const kinds = ref<Capabilities["providerKinds"]>([]);
 const adding = ref(false);
 const busy = ref(false);
 const error = ref("");
-const testResult = ref<Record<string, string>>({});
+const testing = ref("");
 
 const form = ref({ kind: "", name: "", baseUrl: "", key: "", availableTo: [] as string[] });
-
-const agentRuntimes = computed(() => runtimes.value.filter((r) => r.usesProviders));
+const kind = computed(() => kinds.value.find((k) => k.id === form.value.kind));
+/** Only a provider with no address of its own needs to be told one. */
+const custom = computed(() => !!kind.value && !kind.value.baseUrl);
+const ready = computed(
+  () =>
+    form.value.availableTo.length > 0 &&
+    (!kind.value?.needsKey || !!form.value.key.trim()) &&
+    (!custom.value || !!form.value.baseUrl.trim()),
+);
 
 onMounted(refresh);
-// The page mounts before the connection is up, so load again once it is.
-watch(() => connection.state, (state) => { if (state === "online") void refresh(); });
 
-async function refresh() {
-  if (connection.state !== "online") return;
+async function attempt(fn: () => Promise<unknown>) {
+  error.value = "";
   try {
-    const [p, r, c] = await Promise.all([api().providers(), api().runtimes(), api().capabilities()]);
-    providers.value = p;
-    runtimes.value = r;
-    kinds.value = c.providerKinds;
-    if (!form.value.kind && kinds.value.length) form.value.kind = kinds.value[0].id;
+    await fn();
   } catch (err) {
     error.value = err instanceof Error ? err.message : String(err);
   }
 }
 
-function toggleRuntime(id: string) {
-  const list = form.value.availableTo;
-  const at = list.indexOf(id);
-  if (at === -1) list.push(id);
-  else list.splice(at, 1);
+function refresh() {
+  return attempt(async () => {
+    const [p, r, c] = await Promise.all([api().providers(), api().runtimes(), api().capabilities()]);
+    providers.value = p;
+    agents.value = r.filter((x) => x.usesProviders && x.available);
+    kinds.value = c.providerKinds;
+  });
 }
+
+/**
+ * Every agent that can use a key starts with it. None was ticked before, and a
+ * key saved that way was offered to nobody, with nothing saying why.
+ */
+function start() {
+  error.value = "";
+  form.value = { kind: kinds.value[0]?.id ?? "", name: "", baseUrl: "", key: "", availableTo: agents.value.map((a) => a.id) };
+  adding.value = true;
+}
+
+const flip = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
 async function create() {
   busy.value = true;
-  error.value = "";
-  try {
-    await api().createProvider({ ...form.value });
-    form.value = { kind: kinds.value[0]?.id ?? "", name: "", baseUrl: "", key: "", availableTo: [] };
+  await attempt(async () => {
+    const made = await api().createProvider({ ...form.value });
     adding.value = false;
     await refresh();
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
-  } finally {
-    busy.value = false;
-  }
+    // The test is also what fetches the models the key gives access to.
+    await test(made.id);
+  });
+  busy.value = false;
 }
 
-async function test(p: Provider) {
-  testResult.value[p.id] = "testing…";
-  try {
-    const out = await api().testProvider(p.id);
-    testResult.value[p.id] = out.ok ? `key works · ${out.message}` : out.message;
-  } catch (err) {
-    testResult.value[p.id] = err instanceof Error ? err.message : String(err);
-  }
+async function test(id: string) {
+  testing.value = id;
+  await attempt(() => api().testProvider(id));
+  const failed = error.value;
   await refresh();
+  error.value ||= failed;
+  testing.value = "";
+  emit("changed");
 }
 
-async function remove(p: Provider) {
-  await api().deleteProvider(p.id);
-  await refresh();
-}
+const update = (fn: () => Promise<unknown>) =>
+  attempt(async () => {
+    await fn();
+    await refresh();
+    emit("changed");
+  });
 
-const needsKey = computed(() => kinds.value.find((k) => k.id === form.value.kind)?.needsKey ?? true);
+function detail(p: Provider): string {
+  if (testing.value === p.id) return "checking the key…";
+  const n = p.models?.length ?? 0;
+  return [p.key, n ? `${n} model${n === 1 ? "" : "s"}` : p.lastTestMessage || "no models yet"].filter(Boolean).join(" · ");
+}
 </script>
 
 <template>
-  <section class="sk-opt-section" data-section="providers">
-    <h2>Providers &amp; keys</h2>
-    <p class="lead">
-      Keys are stored by the AI Skope Server on this computer; the extension never
-      sees them. Each provider is offered to the runtimes you choose.
-    </p>
+  <div class="sk-opt-sub" data-sub="providers">
+    <h3>API keys</h3>
+    <button v-if="!adding" type="button" class="sk-btn secondary sm" @click="start()"><Icon id="i-plus" />Add a key</button>
+  </div>
+  <p class="lead">
+    Optional: agents already signed in don't need one. Keys are kept by
+    the server on this computer, never in the browser.
+  </p>
 
-    <div class="sk-tablewrap">
-      <table class="sk-table">
-        <thead><tr><th>Provider</th><th>Key</th><th>Available to</th><th>Models</th><th /></tr></thead>
-        <tbody>
-          <tr v-for="p in providers" :key="p.id">
-            <td><b>{{ p.name }}</b><small class="mono">{{ p.kind }}</small></td>
-            <td class="mono">{{ p.key || "—" }}</td>
-            <td class="mono">{{ p.availableTo.join(" · ") || "—" }}</td>
-            <td>
-              {{ p.models?.length ?? 0 }}
-              <small v-if="testResult[p.id]" class="mono">{{ testResult[p.id] }}</small>
-              <small v-else-if="p.lastTestMessage" class="mono">{{ p.lastTestMessage }}</small>
-            </td>
-            <td>
-              <button class="sk-btn ghost sm" @click="test(p)">Test</button>
-              <button class="sk-iconbtn sm" aria-label="Remove provider" @click="remove(p)"><Icon id="i-trash" /></button>
-            </td>
-          </tr>
-          <tr v-if="providers.length === 0"><td colspan="5" class="mono">No providers yet.</td></tr>
-        </tbody>
-      </table>
-    </div>
+  <div v-for="p in providers" :key="p.id" class="sk-rt sk-provider">
+    <span class="glyph"><Icon id="i-key" /></span>
+    <span>
+      <b>{{ p.name }}</b>
+      <small>{{ detail(p) }}</small>
+      <span class="sk-chks" role="group" :aria-label="`Agents that use ${p.name}`">
+        <button
+          v-for="a in agents"
+          :key="a.id"
+          type="button"
+          class="sk-chk"
+          :aria-pressed="p.availableTo.includes(a.id)"
+          @click="update(() => api().updateProvider(p.id, { availableTo: flip(p.availableTo, a.id) }))"
+        >
+          {{ a.name }}
+        </button>
+      </span>
+    </span>
+    <span class="acts">
+      <button type="button" class="sk-btn ghost sm" :disabled="testing === p.id" @click="test(p.id)">Test</button>
+      <ConfirmButton icon label="Remove key" ask="Remove?" @confirm="update(() => api().deleteProvider(p.id))">
+        <Icon id="i-trash" />
+      </ConfirmButton>
+    </span>
+  </div>
 
-    <div v-if="!adding" class="sk-row" style="border: 0">
-      <button class="sk-btn primary sm" @click="adding = true"><Icon id="i-plus" />Add a source</button>
-    </div>
-
-    <div v-else class="sk-form" style="padding: 0">
-      <div class="sk-callout">
-        <Icon id="i-server" />
-        <span>The key is stored by the <b>AI Skope Server</b> on this computer. The extension never sees it — runtimes use it when they answer.</span>
-      </div>
-      <label class="lbl">
-        Provider
-        <span class="sk-selectwrap">
-          <select v-model="form.kind" class="sk-select">
-            <option v-for="k in kinds" :key="k.id" :value="k.id">{{ k.name }}</option>
-          </select>
-          <Icon id="i-chevron-down" />
-        </span>
-      </label>
-      <label class="lbl">Name (optional)<input v-model="form.name" class="sk-input" placeholder="z.ai" /></label>
-      <label class="lbl">Base URL (optional)<input v-model="form.baseUrl" class="sk-input mono" placeholder="https://…" /></label>
-      <label v-if="needsKey" class="lbl">API key<input v-model="form.key" class="sk-input mono" type="password" placeholder="sk-…" /></label>
-      <div class="lbl">
-        Available to
-        <div class="sk-chks" style="margin-top: 5px">
-          <button
-            v-for="r in agentRuntimes"
-            :key="r.id"
-            type="button"
-            class="sk-chk"
-            :aria-pressed="form.availableTo.includes(r.id)"
-            @click="toggleRuntime(r.id)"
-          >
-            {{ r.name }}
-          </button>
-        </div>
-      </div>
-      <div class="sk-row" style="border: 0">
-        <button class="sk-btn ghost" @click="adding = false">Cancel</button>
-        <button class="sk-btn primary" :disabled="busy" @click="create()">{{ busy ? "Adding…" : "Add to server" }}</button>
+  <form v-if="adding" class="sk-form" autocomplete="off" @submit.prevent="create()">
+    <label class="lbl">
+      Provider
+      <span class="sk-selectwrap">
+        <select v-model="form.kind" class="sk-select">
+          <option v-for="k in kinds" :key="k.id" :value="k.id">{{ k.name }}</option>
+        </select>
+        <Icon id="i-chevron-down" />
+      </span>
+    </label>
+    <label v-if="custom" class="lbl">Name<input v-model="form.name" class="sk-input" placeholder="My provider" /></label>
+    <label v-if="custom || !kind?.needsKey" class="lbl">
+      Address
+      <input v-model="form.baseUrl" class="sk-input mono" :placeholder="kind?.baseUrl || 'https://…/v1'" />
+    </label>
+    <label v-if="kind?.needsKey" class="lbl">
+      API key<input v-model="form.key" class="sk-input mono" type="password" autocomplete="off" />
+    </label>
+    <div class="lbl">
+      Used by
+      <div class="sk-chks">
+        <button
+          v-for="a in agents"
+          :key="a.id"
+          type="button"
+          class="sk-chk"
+          :aria-pressed="form.availableTo.includes(a.id)"
+          @click="form.availableTo = flip(form.availableTo, a.id)"
+        >
+          {{ a.name }}
+        </button>
+        <small v-if="agents.length === 0" class="sk-quiet">None of the installed agents takes a key.</small>
       </div>
     </div>
-    <p v-if="error" class="mono" style="color: var(--bad)">{{ error }}</p>
-  </section>
+    <div class="acts">
+      <button type="button" class="sk-btn ghost sm" @click="adding = false">Cancel</button>
+      <button type="submit" class="sk-btn primary sm" :disabled="busy || !ready">{{ busy ? "Adding…" : "Add key" }}</button>
+    </div>
+  </form>
+  <p v-if="error" class="sk-opt-err" role="alert">{{ error }}</p>
 </template>

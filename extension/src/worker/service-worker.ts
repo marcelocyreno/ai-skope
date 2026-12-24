@@ -84,11 +84,25 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
   void deliverSelection(info.selectionText ?? "");
 });
 
-chrome.commands.onCommand.addListener(async (command) => {
-  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab?.windowId) return;
-  await chrome.sidePanel.open({ windowId: tab.windowId });
+/**
+ * A shortcut goes the same way as a right-click: live to a pane that is open,
+ * queued for one that is not. It used only to be queued, and the queue is read
+ * when a pane starts — so with the pane already open, every shortcut did
+ * nothing.
+ */
+async function deliverCommand(command: string): Promise<void> {
+  const reply = (await chrome.runtime.sendMessage({ kind: "skope:command", command }).catch(() => undefined)) as
+    | { received?: boolean }
+    | undefined;
+  if (reply?.received) return;
   await chrome.storage.session.set({ pendingCommand: { command, at: Date.now() } });
+}
+
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (!tab?.windowId) return;
+  // First, for the same reason as above: the gesture does not survive a wait.
+  void chrome.sidePanel.open({ windowId: tab.windowId });
+  void deliverCommand(command);
 });
 
 // The panel asks for this when it opens, to learn why it was opened.

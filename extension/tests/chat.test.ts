@@ -11,6 +11,8 @@ vi.mock("@/stores/connection", () => ({ connection: {}, api: () => ({}) }));
 vi.mock("@/stores/models", () => ({ models: { selection: null } }));
 vi.mock("@/stores/page", () => ({
   page: {},
+  pageKey: (u: string) => u,
+  isBlocked: () => false,
   pageRef: () => null,
   readPage: async () => null,
   refreshActiveTab: async () => {},

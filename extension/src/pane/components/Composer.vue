@@ -1,25 +1,42 @@
 <script setup lang="ts">
 /**
  * Everything about the message being written: the context tray, the field, the
- * aiming tools, the model chip, and Send. Clear chat sits in the hint row —
- * near the field but far from Send, so a slip cannot discard a draft.
+ * aiming tools, the model chip, and Send. The row underneath says whether the
+ * page's text goes along, which is otherwise invisible, and copies the chat.
+ * Starting over is the top bar's New chat and only that: a Clear chat here did
+ * exactly the same thing under a name that sounded like deleting.
  */
 import { ref, computed, nextTick } from "vue";
-import { chat, removeContext, cancel, recallPrevious, recallNext, leaveHistory } from "@/stores/chat";
+import { chat, addContext, removeContext, cancel, recallPrevious, recallNext, leaveHistory } from "@/stores/chat";
 import { connection } from "@/stores/connection";
-import { modelStatus } from "@/stores/models";
+import { imageProblem, modelStatus } from "@/stores/models";
 import { page } from "@/stores/page";
 import { showToast } from "@/stores/toast";
 import { CONCISENESS_NORMAL } from "@/stores/storage";
 import { lengthStop } from "@/pane/length";
 import { copyText } from "@/pane/clipboard";
 import { chatMarkdown } from "@/pane/transcript";
+import { MAX_IMAGES, pastedImages, readImage } from "@/pane/image";
+import { imageNumber, isImage } from "@/pane/refs";
 import { atFirstLine, atLastLine } from "@/pane/caret";
 import ContextChip from "./ContextChip.vue";
+import MessageField from "./MessageField.vue";
 import ModelChip from "./ModelChip.vue";
 import Icon from "./Icon.vue";
 
-const props = defineProps<{ switcherOpen?: boolean; pickerOpen?: boolean; lengthOpen?: boolean }>();
+/** Whether the page's text goes with a question, and why if that is settled. */
+export interface PageText {
+  on: boolean;
+  locked: boolean;
+  title: string;
+}
+
+const props = defineProps<{
+  switcherOpen?: boolean;
+  pickerOpen?: boolean;
+  lengthOpen?: boolean;
+  pageText: PageText;
+}>();
 const emit = defineEmits<{
   (e: "submit"): void;
   (e: "pick"): void;
@@ -27,26 +44,34 @@ const emit = defineEmits<{
   (e: "files"): void;
   (e: "switcher"): void;
   (e: "length"): void;
-  (e: "clear"): void;
+  (e: "page-text"): void;
 }>();
 
-const field = ref<HTMLTextAreaElement | null>(null);
+const field = ref<InstanceType<typeof MessageField> | null>(null);
+
+/** What each reference in the text shows. */
+const thumbs = computed(() => chat.tray.filter(isImage).map((c) => c.thumb ?? ""));
 
 const blocked = computed(() => connection.state !== "online" || modelStatus.value === "offline");
-const canSend = computed(() => chat.draft.trim().length > 0 && !chat.sending && !blocked.value);
+const canSend = computed(() => chat.draft.trim().length > 0 && !chat.sending && !blocked.value && !unseen.value);
+
+/** An image the chosen model would never see: said now, not after an answer. */
+const unseen = computed(() => (chat.tray.some(isImage) ? imageProblem.value : ""));
 
 /**
  * Answer length, the other half of what the model chip offers: effort is how
- * hard the model thinks, this is how much it says. The button shows the stop
- * in force and opens LengthMenu, where each stop is named; see length.ts.
+ * hard the model thinks, this is how much it says. The choice outlives the
+ * message, so anything but Auto is spelled out on the button: an answer cut
+ * short by a setting nobody remembers looks like a worse model.
  */
 const conciseness = computed(() => connection.settings?.conciseness ?? CONCISENESS_NORMAL);
 const lengthLabel = computed(() => lengthStop(conciseness.value).label);
+const lengthSet = computed(() => conciseness.value !== CONCISENESS_NORMAL);
 
 const placeholder = computed(() => {
   if (connection.state === "offline") return "Waiting for the server to come back…";
   if (modelStatus.value === "offline") return "Waiting for the model to come back…";
-  return "Ask about this page… pick an element or select text to add context";
+  return "Ask about this page… pick an element, select text or paste an image";
 });
 
 /**
@@ -60,25 +85,15 @@ async function copyChat() {
   showToast("Conversation copied", { icon: "i-copy" });
 }
 
-/** The field starts at three rows and grows to eight. */
-function autosize() {
-  const el = field.value;
-  if (!el) return;
-  el.style.height = "auto";
-  el.style.height = `${el.scrollHeight}px`;
-}
-
-async function submit() {
-  if (!canSend.value) return;
-  emit("submit");
-  await nextTick();
-  autosize();
+function submit() {
+  if (canSend.value) emit("submit");
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return; // Enter is choosing a word, not sending
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
-    void submit();
+    submit();
     return;
   }
   if (e.key === "ArrowUp" || e.key === "ArrowDown") void onArrow(e);
@@ -95,12 +110,11 @@ async function onArrow(e: KeyboardEvent) {
   // A modifier or a live selection means the user is editing or navigating on
   // purpose; neither is a request for history.
   if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-  if (el.selectionStart !== el.selectionEnd) return;
+  const caret = el.caret();
+  if (!caret.collapsed) return;
 
   const up = e.key === "ArrowUp";
-  const atEdge = up
-    ? atFirstLine(el.value, el.selectionStart)
-    : atLastLine(el.value, el.selectionEnd);
+  const atEdge = up ? atFirstLine(chat.draft, caret.at) : atLastLine(chat.draft, caret.at);
   if (!atEdge) return;
 
   const recalled = up ? recallPrevious() : recallNext();
@@ -109,14 +123,30 @@ async function onArrow(e: KeyboardEvent) {
   e.preventDefault();
   chat.draft = recalled;
   await nextTick();
-  autosize();
-  el.setSelectionRange(recalled.length, recalled.length);
+  el.setCaret(recalled.length);
 }
 
-/** Typing is the end of recalling: what is in the field is the draft again. */
-function onInput() {
-  leaveHistory();
-  autosize();
+/**
+ * An image on the clipboard is attached, and referred to where the caret was:
+ * "what is in this" is usually already half written. Text pastes as it was.
+ */
+async function onPaste(e: ClipboardEvent) {
+  const images = pastedImages(e.clipboardData);
+  if (images.length === 0) return;
+  e.preventDefault();
+  for (const file of images) {
+    if (chat.tray.filter(isImage).length >= MAX_IMAGES) {
+      showToast(`A message takes ${MAX_IMAGES} images at most`, { icon: "i-alert" });
+      return;
+    }
+    try {
+      addContext(await readImage(file));
+      await nextTick(); // the field has to have the picture to show it
+      field.value?.place(chat.tray.filter(isImage).length);
+    } catch {
+      showToast("That image couldn't be read", { icon: "i-alert" });
+    }
+  }
 }
 
 defineExpose({ focus: () => field.value?.focus() });
@@ -124,26 +154,34 @@ defineExpose({ focus: () => field.value?.focus() });
 
 <template>
   <form class="sk-composer" autocomplete="off" @submit.prevent="submit()">
+    <div v-if="unseen" class="sk-strip is-degraded is-inset" role="status">
+      <Icon id="i-alert" />
+      <span>{{ unseen }}</span>
+      <button type="button" class="act" @click="emit('switcher')">Switch model</button>
+    </div>
     <div v-if="chat.tray.length" class="sk-tray">
       <ContextChip
         v-for="(item, i) in chat.tray"
         :key="i"
         :item="item"
+        :number="imageNumber(chat.tray, i)"
         removable
+        @place="field?.place(imageNumber(chat.tray, i))"
         @remove="removeContext(i)"
       />
     </div>
 
     <div class="sk-field">
-      <textarea
+      <!-- Typing is the end of recalling: what is in the field is the draft again. -->
+      <MessageField
         ref="field"
         v-model="chat.draft"
-        rows="3"
+        :images="thumbs"
         :placeholder="placeholder"
         :disabled="blocked"
-        aria-label="Message"
-        @input="onInput()"
+        @typed="leaveHistory()"
         @keydown="onKeydown"
+        @paste="onPaste"
       />
       <div class="sk-toolrow">
         <button
@@ -179,13 +217,14 @@ defineExpose({ focus: () => field.value?.focus() });
         <button
           type="button"
           class="sk-len"
+          :class="{ 'is-set': lengthSet }"
           aria-haspopup="menu"
           :aria-expanded="props.lengthOpen"
           :aria-label="`Answer length: ${lengthLabel}`"
           :title="`Answer length: ${lengthLabel}`"
           @click="emit('length')"
         >
-          <Icon id="i-verbosity" />{{ conciseness }}
+          <Icon id="i-verbosity" /><template v-if="lengthSet">{{ lengthLabel }}</template>
         </button>
         <span class="grow" />
         <button v-if="chat.sending" type="button" class="sk-send is-stop" aria-label="Stop" @click="cancel()">
@@ -198,6 +237,17 @@ defineExpose({ focus: () => field.value?.focus() });
     </div>
 
     <div class="sk-hint">
+      <button
+        type="button"
+        class="clear pg"
+        role="switch"
+        :aria-checked="props.pageText.on"
+        :disabled="props.pageText.locked"
+        :title="props.pageText.title"
+        @click="emit('page-text')"
+      >
+        <Icon id="i-summarize" size="sm" />Page text {{ props.pageText.on ? "on" : "off" }}
+      </button>
       <span class="grow" />
       <button
         type="button"
@@ -207,14 +257,6 @@ defineExpose({ focus: () => field.value?.focus() });
         @click="copyChat()"
       >
         <Icon id="i-copy" size="sm" />Copy chat
-      </button>
-      <button
-        type="button"
-        class="clear"
-        :disabled="chat.messages.length === 0"
-        @click="emit('clear')"
-      >
-        <Icon id="i-chat-clear" size="sm" />Clear chat
       </button>
     </div>
   </form>

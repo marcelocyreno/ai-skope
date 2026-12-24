@@ -6,34 +6,42 @@
 import { ref, onMounted, onUnmounted } from "vue";
 import { connection, initConnection } from "@/stores/connection";
 import Icon from "@/pane/components/Icon.vue";
-import { VERSION } from "@/version";
 import General from "./sections/General.vue";
-import Server from "./sections/Server.vue";
+import Models from "./sections/Models.vue";
 import Folders from "./sections/Folders.vue";
-import Providers from "./sections/Providers.vue";
 import Privacy from "./sections/Privacy.vue";
-import Shortcuts from "./sections/Shortcuts.vue";
-import About from "./sections/About.vue";
+import Server from "./sections/Server.vue";
 
 const sections = [
   { id: "general", label: "General" },
-  { id: "server", label: "Server & runtimes" },
+  { id: "models", label: "Models" },
   { id: "folders", label: "Folders" },
-  { id: "providers", label: "Providers & keys" },
   { id: "privacy", label: "Privacy" },
-  { id: "shortcuts", label: "Shortcuts" },
-  { id: "about", label: "About" },
+  { id: "server", label: "Server" },
 ];
 
-const active = ref(location.hash.replace("#", "") || "general");
+const asked = () => sections.find((x) => x.id === location.hash.slice(1))?.id;
+const active = ref(asked() ?? "general");
+
+/** A link to a section, from this page or from the pane reusing this tab. */
+function onHash() {
+  const id = asked();
+  if (id) go(id);
+}
 
 onMounted(async () => {
   window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("hashchange", onHash);
   await initConnection();
-  scrollTo(active.value);
+  // With no server, that is what there is to sort out first.
+  if (!location.hash && connection.state === "offline") active.value = "server";
+  if (active.value !== "general") go(active.value);
 });
 
-onUnmounted(() => window.removeEventListener("scroll", onScroll));
+onUnmounted(() => {
+  window.removeEventListener("scroll", onScroll);
+  window.removeEventListener("hashchange", onHash);
+});
 
 /**
  * The nav follows the reader. It only ever changed on a click, so scrolling
@@ -74,7 +82,7 @@ function scrollTo(id: string) {
     <div class="sk-opt-shell">
       <nav class="sk-opt-nav" aria-label="Settings sections">
         <div class="brand">
-          <Icon id="i-reticle" /><span>AI Skope</span><small>Settings · {{ VERSION }}</small>
+          <Icon id="i-reticle" /><span>AI Skope</span><small>Settings</small>
         </div>
         <a
           v-for="s in sections"
@@ -86,21 +94,20 @@ function scrollTo(id: string) {
         >
           {{ s.label }}
         </a>
-        <div class="srv" :title="connection.state === 'online' ? 'Server connected' : 'Server unreachable'">
+        <button type="button" class="srv" @click="go('server')">
           <span class="sk-dot" :class="connection.state === 'online' ? '' : 'is-offline'" />
-          <span class="txt">{{ connection.state === "online" ? "Server connected" : "Server unreachable" }}</span>
-          <small class="mono">{{ connection.settings?.baseUrl }}</small>
-        </div>
+          <span class="txt">{{
+            connection.state === "online" ? "Server connected" : connection.state === "unpaired" ? "Not paired" : "Server not reachable"
+          }}</span>
+        </button>
       </nav>
 
       <main class="sk-opt-main">
         <General />
-        <Server />
+        <Models />
         <Folders />
-        <Providers />
         <Privacy />
-        <Shortcuts />
-        <About />
+        <Server />
       </main>
     </div>
   </div>

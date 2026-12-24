@@ -3,10 +3,10 @@ import type { Page } from "@playwright/test";
 
 /** Asks, answering the page-text question the way a person would. */
 async function ask(panel: Page, text: string): Promise<void> {
-  await expect(panel.getByLabel("Message")).toBeVisible();
-  await panel.getByLabel("Message").fill(text);
+  await expect(panel.getByLabel("Message", { exact: true })).toBeVisible();
+  await panel.getByLabel("Message", { exact: true }).fill(text);
   await panel.getByLabel("Send").click();
-  const strip = panel.getByText("Send this page's text with your question?");
+  const strip = panel.getByText(/^Send page text with your questions on/);
   if (await strip.isVisible({ timeout: 2000 }).catch(() => false)) {
     await panel.getByRole("button", { name: "Include page" }).click();
   }

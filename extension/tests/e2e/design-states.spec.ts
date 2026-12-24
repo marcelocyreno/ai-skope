@@ -29,7 +29,7 @@ async function ask(panel: Page, text: string): Promise<void> {
   await expect(panel.getByLabel("Message")).toBeVisible();
   await panel.getByLabel("Message").fill(text);
   await panel.getByLabel("Send").click();
-  const strip = panel.getByText("Send this page's text with your question?");
+  const strip = panel.getByText(/^Send page text with your questions on/);
   if (await strip.isVisible({ timeout: 2000 }).catch(() => false)) {
     await panel.getByRole("button", { name: "Include page" }).click();
   }
@@ -95,26 +95,26 @@ test("history: a new chat archives the last one, and it can be reopened", async 
   await expect(panel.getByText("First question about pricing")).toBeVisible();
 });
 
-test("the composer's row under the field holds the two chat actions and nothing else", async ({
+test("the composer's row under the field holds the page switch and Copy chat, and nothing else", async ({
   harness,
 }) => {
   const { panel } = harness;
   await pair(harness);
 
   // The keyboard legends that used to sit here taught themselves once and then
-  // held a permanent line of a 400 px pane; the two buttons are the only thing
-  // in the row anyone clicks.
+  // held a permanent line of a 400 px pane. Clear chat went too: it was the top
+  // bar's New chat under another name.
   const row = panel.locator(".sk-composer .sk-hint");
   await expect(row.locator("kbd")).toHaveCount(0);
-  await expect(row.getByRole("button")).toHaveText(["Copy chat", "Clear chat"]);
+  await expect(row.locator("button")).toHaveText([/^Page text (on|off)$/, "Copy chat"]);
 });
 
-test("clear chat archives rather than destroys", async ({ harness }) => {
+test("new chat archives rather than destroys", async ({ harness }) => {
   const { panel } = harness;
   await pair(harness);
 
   await ask(panel, "Something worth keeping");
-  await panel.getByRole("button", { name: "Clear chat" }).click();
+  await panel.getByLabel("New chat").click();
   await expect(panel.getByRole("heading", { name: "Aim at anything on this page" })).toBeVisible();
 
   // It is in History, not gone.
@@ -137,7 +137,7 @@ test("the model switcher lists what the server offers and changes the chip", asy
   await expect(switcher.locator(".srv")).toContainText("connected");
 
   // Models discovered from the provider are grouped under their runtime.
-  const option = switcher.getByRole("option", { name: /glm-5.3-flash/ });
+  const option = switcher.getByRole("option", { name: /glm-5.3-flash/ }).first();
   if (!(await option.isVisible({ timeout: 5000 }).catch(() => false))) {
     const auth = { Authorization: `Bearer ${harness.token}` };
     const offered = await fetch(`${harness.serverUrl}/v1/models`, { headers: auth }).then((r) => r.text());
@@ -212,12 +212,12 @@ test("the options page manages folders against the real server", async ({ harnes
   // Every section the design specifies is present.
   for (const heading of [
     "General",
-    "Server & runtimes",
+    "Models",
+    "Agents",
+    "API keys",
     "Folders",
-    "Providers & keys",
     "Privacy",
-    "Shortcuts",
-    "About",
+    "Server",
   ]) {
     await expect(options.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   }
@@ -231,8 +231,8 @@ test("the options page manages folders against the real server", async ({ harnes
   }
   await options.getByLabel("Folder path").fill(harness.projectDir);
   await options.getByRole("button", { name: "Add folder" }).click();
-  await expect(options.locator("table").filter({ hasText: "Folder" }).locator("tbody tr")).toHaveCount(1);
+  await expect(options.locator(".sk-folder")).toHaveCount(1);
 
   // Runtimes are listed with their real versions.
-  await expect(options.getByText("custom:fake").or(options.getByText("Claude Code"))).toBeVisible();
+  await expect(options.locator("b").filter({ hasText: /^(custom:e2e|Claude Code)$/ }).first()).toBeVisible();
 });

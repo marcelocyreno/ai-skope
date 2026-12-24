@@ -227,17 +227,37 @@ function readSelection(): SelectionResult | null {
 }
 
 /**
+ * Whether to offer the toolbar, which is the pane's to say: it knows if the
+ * user turned it off or blocked this site. No answer means no pane is open to
+ * act on the buttons (or the extension was reloaded under this page), and a
+ * toolbar that does nothing is worse than none.
+ */
+async function toolbarWanted(): Promise<boolean> {
+  try {
+    const reply = await chrome.runtime.sendMessage({ kind: "skope:selection-bar" });
+    return reply?.show === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * The floating toolbar the design shows on a selection. It reports the user's
  * choice back to the panel, which owns what happens next.
  */
 function watchSelection(): void {
+  // Counts presses, so an answer that arrives after the next one is dropped.
+  let press = 0;
   document.addEventListener("mouseup", () => {
-    window.setTimeout(() => {
-      const result = readSelection();
-      if (!result) {
+    const mine = press;
+    window.setTimeout(async () => {
+      if (!readSelection()) {
         ui().hideToolbar();
         return;
       }
+      if (!(await toolbarWanted()) || mine !== press) return;
+      const result = readSelection();
+      if (!result) return;
       const range = window.getSelection()?.getRangeAt(0);
       if (!range) return;
       const send = (action: string) => {
@@ -250,7 +270,10 @@ function watchSelection(): void {
       ]);
     }, 0);
   });
-  document.addEventListener("mousedown", () => ui().hideToolbar());
+  document.addEventListener("mousedown", () => {
+    press++;
+    ui().hideToolbar();
+  });
 }
 
 // ---- readable page text ----------------------------------------------------

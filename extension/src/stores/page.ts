@@ -6,6 +6,7 @@
  * which is what the design's "Page access: Ask" means in practice.
  */
 import { reactive } from "vue";
+import { loadSettings } from "./storage";
 import type { ContextItem, PageRef } from "@/api/types";
 
 export interface PageState {
@@ -29,6 +30,30 @@ export const page = reactive<PageState>({
   error: "",
 });
 
+/**
+ * The URL that says which page this is, without the part that only says where
+ * on it the reader has got to. Following a link in a table of contents is not
+ * leaving the page: counted as one, it swapped the transcript away and asked
+ * for the page's text all over again. A fragment that is a route — `#/inbox`,
+ * `#!/inbox` — does name a different page, and stays.
+ */
+export function pageKey(url: string): string {
+  const at = url.indexOf("#");
+  if (at < 0 || /^#!?\//.test(url.slice(at))) return url;
+  return url.slice(0, at);
+}
+
+/** The site a page is on; for a file, which has none, the file itself. */
+export function siteKey(url: string): string {
+  try {
+    const { protocol, origin } = new URL(url);
+    if (protocol === "http:" || protocol === "https:") return origin;
+  } catch {
+    /* not a URL: itself */
+  }
+  return pageKey(url);
+}
+
 /** A page as it was at the moment it was read. */
 export interface PageSnapshot {
   url: string;
@@ -40,21 +65,35 @@ export function pageRef(read?: PageSnapshot | null): PageRef {
   // Prefer what the content script saw over what the tab list said: they only
   // differ when the page moved underneath us, and then the text is the truth.
   return {
-    url: read?.url || page.url,
+    url: pageKey(read?.url || page.url),
     title: read?.title || page.title,
     favicon: page.favicon,
     text: read?.text,
   };
 }
 
-/** A page we must never read, per the user's blocked-site list. */
-export function isBlocked(blocked: string[]): boolean {
-  if (!page.url) return false;
+/**
+ * A page we must never read, per the user's blocked-site list. An entry covers
+ * its subdomains: someone who blocks example.com does not expect
+ * mail.example.com to be read.
+ */
+export function isBlocked(blocked: string[] | undefined, url = page.url): boolean {
+  if (!url || !blocked?.length) return false;
   try {
-    const host = new URL(page.url).host;
-    return blocked.some((b) => host === b || (b.startsWith("*.") && host.endsWith(b.slice(1))));
+    const { host, hostname } = new URL(url);
+    return blocked.map(blockableHost).some((b) => b && (host === b || hostname === b || hostname.endsWith(`.${b}`)));
   } catch {
     return false;
+  }
+}
+
+/** What a person types or pastes as "a site", reduced to its host. */
+export function blockableHost(typed: string): string {
+  const v = typed.trim().toLowerCase().replace(/^\*\./, "");
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(v) ? v : `https://${v}`).host;
+  } catch {
+    return "";
   }
 }
 
@@ -137,7 +176,7 @@ export async function refreshActiveTab(): Promise<void> {
   }
   page.tabId = tab.id;
   lastContentTabId = tab.id;
-  page.url = tab.url ?? "";
+  page.url = pageKey(tab.url ?? "");
   page.title = tab.title ?? "";
   page.favicon = tab.favIconUrl ?? "";
 }
@@ -191,13 +230,28 @@ export function watchActiveTab(onChange: () => void): () => void {
   };
 }
 
-/** Asks for access to this origin, from the user's click. */
+/**
+ * Asks for access to this origin, from the user's click. When the answer is
+ * no, page.error says why: a button that does nothing looks broken.
+ */
 export async function ensureAccess(): Promise<boolean> {
+  page.error = "";
   if (!page.url || isRestricted(page.url)) {
-    page.error = "Chrome does not allow extensions to read this page.";
+    page.error = "Chrome doesn't let extensions read this page";
     return false;
   }
-  const origin = new URL(page.url).origin + "/*";
+  if (isBlocked((await loadSettings()).blockedHosts)) {
+    page.error = "This site is on your blocked list";
+    return false;
+  }
+  const { protocol, host } = new URL(page.url);
+  // A file has no origin to speak of ("null"), and a permission alone does not
+  // open it: Chrome keeps local files behind a switch only the user can flip.
+  if (protocol === "file:" && !(await chrome.extension.isAllowedFileSchemeAccess())) {
+    page.error = 'Turn on "Allow access to file URLs" for AI Skope in chrome://extensions';
+    return false;
+  }
+  const origin = protocol === "file:" ? "file:///*" : `${protocol}//${host}/*`;
   if (await chrome.permissions.contains({ origins: [origin] })) {
     await enableOnSite(origin);
     return true;
@@ -205,8 +259,12 @@ export async function ensureAccess(): Promise<boolean> {
   try {
     const granted = await chrome.permissions.request({ origins: [origin] });
     if (granted) await enableOnSite(origin);
+    else page.error = "AI Skope wasn't given access to this site";
     return granted;
   } catch {
+    // Chrome only shows the prompt for a click in the pane, so a keyboard
+    // shortcut on a site never allowed before ends up here.
+    page.error = "Click the button in the pane once to allow this site";
     return false;
   }
 }
@@ -290,7 +348,6 @@ async function callContent<T>(message: unknown): Promise<T | null> {
 export async function pickElement(): Promise<ContextItem | null> {
   if (!(await ensureAccess())) return null;
   page.picking = true;
-  page.error = "";
   try {
     const got = await callContent<ContextItem | null>({ kind: "skope:pick" });
     return got ?? null;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseTab } from "@/stores/page";
+import { blockableHost, chooseTab, isBlocked, pageKey } from "@/stores/page";
 
 const content = (id: number, url: string, active = false) => ({ id, url, active });
 const pane = (id: number) => ({ id, url: "chrome-extension://abc/sidepanel.html", active: true });
@@ -43,5 +43,31 @@ describe("chooseTab", () => {
 
   it("ignores tabs whose URL Chrome withheld", () => {
     expect(chooseTab([{ id: 1 }, content(2, "https://b.example")], null)?.id).toBe(2);
+  });
+});
+
+describe("which page a URL is", () => {
+  it("ignores where on the page the reader is", () => {
+    expect(pageKey("https://a.test/doc?x=1#install")).toBe("https://a.test/doc?x=1");
+    expect(pageKey("https://a.test/doc#")).toBe("https://a.test/doc");
+  });
+  it("keeps a fragment that is a route", () => {
+    expect(pageKey("https://mail.test/#/inbox")).toBe("https://mail.test/#/inbox");
+    expect(pageKey("https://old.test/#!/a")).toBe("https://old.test/#!/a");
+  });
+});
+
+describe("blocked sites", () => {
+  it("covers the site and its subdomains, and no lookalike", () => {
+    expect(isBlocked(["example.com"], "https://example.com/x")).toBe(true);
+    expect(isBlocked(["*.example.com"], "https://mail.example.com/")).toBe(true);
+    expect(isBlocked(["example.com"], "https://notexample.com/")).toBe(false);
+    expect(isBlocked([], "https://example.com/")).toBe(false);
+  });
+  it("understands an address pasted whole", () => {
+    expect(blockableHost(" https://Mail.google.com/mail/u/0 ")).toBe("mail.google.com");
+    expect(blockableHost("localhost:3000")).toBe("localhost:3000");
+    expect(blockableHost("not a host")).toBe("");
+    expect(isBlocked(["https://mail.google.com/"], "https://mail.google.com/x")).toBe(true);
   });
 });

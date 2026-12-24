@@ -132,7 +132,7 @@ test("captures the store screenshots", async ({ harness }) => {
   await panel.bringToFront();
   await panel.getByLabel("Message").fill("Is Growth enough for 40M events a month?");
   await panel.getByLabel("Send").click();
-  const strip = panel.getByText("Send this page's text with your question?");
+  const strip = panel.getByText(/^Send page text with your questions on/);
   if (await strip.isVisible({ timeout: 3000 }).catch(() => false)) {
     await panel.getByRole("button", { name: "Include page" }).click();
   }

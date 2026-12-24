@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /**
- * Answer length, as a menu that names each stop. It rises from the button
- * beside the model chip; five inline stops there left the chip too little
- * room to show which model it was.
+ * Answer length, as a menu that says what each choice gives. It rises from
+ * the button beside the model chip.
  */
 import { computed, onMounted, ref } from "vue";
 import { connection } from "@/stores/connection";
@@ -45,10 +44,9 @@ onMounted(() => root.value?.querySelector<HTMLButtonElement>('[aria-checked="tru
       :aria-checked="current === stop.value"
       @click="choose(stop)"
     >
-      <span class="n">{{ stop.value }}</span>
-      <span>{{ stop.label }}</span>
+      <span>{{ stop.label }}<small>{{ stop.gives }}</small></span>
       <Icon id="i-check" class="chk" />
     </button>
-    <p class="note">Stays set for the messages after this one. Normal adds no instruction.</p>
+    <p class="note">Applies until you change it.</p>
   </div>
 </template>

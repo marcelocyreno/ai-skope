@@ -3,6 +3,8 @@
  * chat-level one in the composer's hint row. Run against a real browser and a
  * real server, so the clipboard here is the system clipboard.
  */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, expect, pair } from "./harness";
 import type { Page } from "@playwright/test";
 
@@ -10,7 +12,7 @@ async function ask(panel: Page, text: string): Promise<void> {
   await expect(panel.getByLabel("Message")).toBeVisible();
   await panel.getByLabel("Message").fill(text);
   await panel.getByLabel("Send").click();
-  const strip = panel.getByText("Send this page's text with your question?");
+  const strip = panel.getByText(/^Send page text with your questions on/);
   if (await strip.isVisible({ timeout: 2000 }).catch(() => false)) {
     await panel.getByRole("button", { name: "Include page" }).click();
   }
@@ -70,4 +72,32 @@ test("copy chat takes the whole conversation, without the pane's furniture", asy
   const toolLine = (await panel.locator(".sk-msg.ai .sk-tool").first().innerText()).trim();
   expect(toolLine.length).toBeGreaterThan(0);
   expect(transcript).not.toContain(toolLine);
+});
+
+test("coloured code still copies as code", async ({ harness }) => {
+  const { panel, context } = harness;
+  await pair(harness);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const code = `{\n  "a": "<b>${" and more".repeat(20)}",\n\n  "n": 1\n}`;
+  const script = join(harness.projectDir, "json.sh");
+  const line = JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "```json\n" + code + "\n```" }] } });
+  writeFileSync(script, `#!/bin/sh\ncat > /dev/null\ncat <<'END'\n${line}\n{"type":"result","subtype":"success"}\nEND\n`, { mode: 0o755 });
+  harness.aiss("runtimes", "command", "custom:e2e", script);
+  await ask(panel, "json please");
+  await expect(panel.locator(".sk-pre .tk-p")).toHaveText(['"a"', '"n"'], { timeout: 30000 });
+  await panel.locator(".sk-pre").hover();
+  await panel.getByRole("button", { name: "Copy code" }).click();
+  await expect.poll(() => clipboard(panel)).toBe(code);
+
+  // Nor does a selection by hand pick up the lines it is shown in.
+  await panel.evaluate(() => getSelection()!.selectAllChildren(document.querySelector(".sk-pre code")!));
+  expect(await panel.evaluate(() => getSelection()!.toString())).toBe(code);
+
+  // The long line wraps whatever the width, and a wide pane is used.
+  const pre = panel.locator(".sk-pre pre");
+  for (const width of [400, 1000]) {
+    await panel.setViewportSize({ width, height: 700 });
+    expect(await pre.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+  }
+  expect((await pre.boundingBox())!.width).toBeGreaterThan(900);
 });

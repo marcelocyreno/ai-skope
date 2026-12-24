@@ -10,6 +10,7 @@
 import { computed, onBeforeUnmount, ref } from "vue";
 import type { Message, ToolRecord } from "@/api/types";
 import { renderMarkdown, renderPlain, withCursor } from "@/pane/markdown";
+import { imageNumber, isImage, splitRefs } from "@/pane/refs";
 import { copyText } from "@/pane/clipboard";
 import { shortModelLabel } from "@/stores/models";
 import { announce } from "@/stores/announce";
@@ -26,8 +27,13 @@ const time = computed(() =>
   new Date(props.message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
 );
 
-/** What the user typed, kept literal — only its line breaks are honoured. */
-const asked = computed(() => renderPlain(props.message.text));
+const images = computed(() => (props.message.context ?? []).filter(isImage));
+
+/**
+ * What the user typed, kept literal — only its line breaks are honoured, and a
+ * reference to an attached image shown as the chip it was in the field.
+ */
+const asked = computed(() => splitRefs(props.message.text, images.value.length));
 
 const CURSOR = '<span class="sk-cursor"></span>';
 
@@ -53,6 +59,9 @@ function toolVerb(state: ToolRecord["state"]): string {
   if (state === "running") return "Reading";
   return state === "failed" ? "Could not read" : "Read";
 }
+
+/** Stopping is something the user did, not something that went wrong. */
+const stopped = computed(() => props.message.error === "Cancelled.");
 
 const isUser = computed(() => props.message.role === "user");
 const copyLabel = computed(() => (isUser.value ? "Copy message" : "Copy answer"));
@@ -101,9 +110,17 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 <template>
   <div v-if="message.role === 'user'" class="sk-msg user">
     <div v-if="message.context?.length" class="sk-msg-ctx">
-      <ContextChip v-for="(item, i) in message.context" :key="i" :item="item" />
+      <ContextChip v-for="(item, i) in message.context" :key="i" :item="item" :number="imageNumber(message.context, i)" />
     </div>
-    <div class="sk-bubble"><p v-html="asked"></p></div>
+    <div class="sk-bubble">
+      <p>
+        <template v-for="(part, i) in asked" :key="i"
+          ><span v-if="typeof part === 'number'" class="sk-ref"
+            ><img v-if="images[part - 1].thumb" :src="images[part - 1].thumb" alt="" />Image {{ part }}</span
+          ><span v-else v-html="renderPlain(part)"></span
+        ></template>
+      </p>
+    </div>
     <div class="sk-msg-meta">
       <button
         type="button"
@@ -138,7 +155,8 @@ onBeforeUnmount(() => window.clearTimeout(timer));
 
     <div v-if="message.text || streaming" class="sk-ai-body" v-html="answer" @click="onBodyClick"></div>
 
-    <div v-if="message.error" class="sk-err">
+    <div v-if="stopped" class="sk-stopped">Stopped</div>
+    <div v-else-if="message.error" class="sk-err">
       <Icon id="i-alert" />
       <span>{{ message.error }}</span>
       <button type="button" class="act" @click="$emit('retry')">Retry</button>

@@ -47,7 +47,7 @@ describe("rendering an answer", () => {
 
   it("renders fenced code, and an unfinished fence while streaming", () => {
     // The language tag on the fence is not part of the code.
-    expect(renderMarkdown("```go\nfmt.Println()\n```")).toContain("<pre><code>fmt.Println()</code></pre>");
+    expect(renderMarkdown("```text\nfmt.Println()\n```")).toContain("<pre><code>fmt.Println()</code></pre>");
     expect(renderMarkdown("```\nhalf a fen")).toContain("<pre><code>half a fen</code></pre>");
   });
 

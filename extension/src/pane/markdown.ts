@@ -15,6 +15,7 @@
  * bullet and numbered lists (with one level of nesting), fenced and inline
  * code, bold, italic, links, block quotes, rules and tables.
  */
+import { highlight } from "./highlight";
 
 /** Marks a code span while the rest of the inline formatting runs. Built from
  *  a control character, which cannot survive HTML-escaping of the input. */
@@ -184,6 +185,10 @@ function renderList(lines: string[], start: number): [string, number] {
 /** renderMarkdown turns an answer into safe HTML for the transcript. */
 export function renderMarkdown(source: string): string {
   if (!source) return "";
+  // Fenced code is the one thing taken from the raw text, line for line with
+  // the escaped: the highlighter has to see a quote as a quote, and escapes
+  // every piece itself.
+  const raw = source.split(/\r?\n/);
   const lines = escapeHtml(source).split(/\r?\n/);
   const out: string[] = [];
   let i = 0;
@@ -197,11 +202,13 @@ export function renderMarkdown(source: string): string {
     }
 
     if (FENCE.test(line)) {
+      const [, indent, info] = raw[i].match(/^(\s*)`{3,}(.*)$/)!;
       const body: string[] = [];
       i++;
       // An unterminated fence is normal mid-stream: render what has arrived.
       while (i < lines.length && !FENCE.test(lines[i])) {
-        body.push(lines[i]);
+        // Under a list item the fence is indented, and the code with it.
+        body.push(raw[i].startsWith(indent) ? raw[i].slice(indent.length) : raw[i].trimStart());
         i++;
       }
       if (i < lines.length) i++; // closing fence
@@ -215,7 +222,7 @@ export function renderMarkdown(source: string): string {
           '<button type="button" class="sk-iconbtn sm sk-copy-code" aria-label="Copy code">' +
           '<svg class="sk-ico" aria-hidden="true"><use href="#i-copy"></use></svg>' +
           "</button>" +
-          `<pre><code>${body.join("\n")}</code></pre>` +
+          `<pre><code>${highlight(body.join("\n"), info)}</code></pre>` +
           "</div>",
       );
       continue;

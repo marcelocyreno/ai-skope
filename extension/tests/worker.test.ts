@@ -168,3 +168,28 @@ describe("a click on the entry reaches the pane", () => {
     expect(queued).toHaveLength(1);
   });
 });
+
+describe("a keyboard shortcut reaches the pane", () => {
+  const press = async () => {
+    await fire("command", "pick-element", { windowId: 1 });
+    await new Promise((r) => setTimeout(r, 0));
+  };
+  beforeEach(() => {
+    heard.length = 0;
+    queued.length = 0;
+    openPane = null;
+  });
+
+  it("acts at once in a pane that is already open", async () => {
+    // It used to be queued for the next pane to start, so nothing happened.
+    openPane = () => ({ received: true });
+    await press();
+    expect(heard).toEqual([{ kind: "skope:command", command: "pick-element" }]);
+    expect(queued).toEqual([]);
+  });
+
+  it("waits for a pane that the shortcut itself is opening", async () => {
+    await press();
+    expect(queued[0].pendingCommand).toMatchObject({ command: "pick-element" });
+  });
+});

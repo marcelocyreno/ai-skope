@@ -33,6 +33,8 @@ export interface RuntimeInfo {
   variants?: string[];
   effortLevels?: string[];
   usesProviders: boolean;
+  /** Whether it can be handed a picture. Absent from servers before 0.1.4. */
+  images?: boolean;
   status: RuntimeStatus;
   latencyMs?: number;
   detail?: string;
@@ -45,11 +47,15 @@ export interface ModelOption {
   group?: string;
   provider?: string;
   model: string;
+  /** The full name an alias stands for: claude-opus-5-6 behind opus. */
+  resolved?: string;
   label: string;
   ctx?: number;
   status: RuntimeStatus;
   latencyMs?: number;
   effortLevels?: string[];
+  /** Whether the model takes images; absent when nobody knows. */
+  images?: "yes" | "no";
   default?: boolean;
 }
 
@@ -110,7 +116,7 @@ export interface FileContent {
   title?: string;
 }
 
-export type ContextType = "element" | "text" | "file" | "page";
+export type ContextType = "element" | "text" | "file" | "page" | "image";
 
 /** A piece of context attached to a message: what the user aimed at. */
 export interface ContextItem {
@@ -126,6 +132,11 @@ export interface ContextItem {
   after?: string;
   // file
   path?: string;
+  // image: the bytes go up once, base64, and are never sent back. What the
+  // server returns is the name it stored them under and the thumbnail.
+  data?: string;
+  image?: string;
+  thumb?: string;
   // shared
   text?: string;
   url?: string;

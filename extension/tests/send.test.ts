@@ -23,6 +23,8 @@ vi.mock("@/stores/connection", () => ({
 vi.mock("@/stores/models", () => ({ models: { selection: null } }));
 vi.mock("@/stores/page", () => ({
   page: { url: "https://example.test" },
+  pageKey: (u: string) => u,
+  isBlocked: () => false,
   pageRef: () => null,
   readPage: async () => null,
   refreshActiveTab: async () => {},
@@ -41,12 +43,12 @@ describe("the answer-length stop", () => {
   });
 
   it("travels with the message it was chosen for", async () => {
-    settings.conciseness = 2;
+    settings.conciseness = 3;
     chat.draft = "what does this page charge for overage?";
     await send();
 
     expect(sent).toHaveLength(1);
-    expect(sent[0].conciseness).toBe(2);
+    expect(sent[0].conciseness).toBe(3);
   });
 
   it("sends the neutral stop rather than leaving it out", async () => {
