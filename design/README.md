@@ -50,11 +50,11 @@ element — this is the local HTML/Markdown use case.
 
 ## Settings — two tiers
 
-The in-pane sheet keeps only quick settings (theme, color, text size, pane,
-model source toggle, summaries with "Manage"). Heavy configuration lives on a
-full **settings page** (the extension's options tab, shown in the prototype
-with a tab strip): setup checklist, server & runtimes, folders, providers &
-keys (Add a source as a dialog), privacy, shortcuts, about.
+The in-pane sheet keeps only quick settings: pages (page text, block this site,
+selection toolbar, right-click menu), appearance (theme, color, text size) and
+one row into each section of the full **settings page** (the extension's
+options tab, shown in the prototype with a tab strip): general, models (with
+API keys, added in a dialog), folders, privacy, server.
 
 ## Color palettes
 

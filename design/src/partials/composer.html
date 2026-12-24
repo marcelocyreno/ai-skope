@@ -1,7 +1,7 @@
 <form class="sk-composer" data-role="composer" autocomplete="off">
   <div class="sk-tray" data-role="tray" aria-label="Context attached to your next message"></div>
   <div class="sk-field">
-    <textarea data-role="input" rows="3" placeholder="Ask about this page… pick an element or select text to add context" aria-label="Message"></textarea>
+    <textarea data-role="input" rows="3" placeholder="Ask about this page… pick an element, select text or paste an image" aria-label="Message"></textarea>
     <div class="sk-toolrow">
       <button type="button" class="sk-iconbtn" data-role="pick-btn" aria-pressed="false" aria-label="Pick an element from the page" title="Pick element  ⌘⇧K">
         <svg class="sk-ico" aria-hidden="true"><use href="#i-reticle"/></svg>
@@ -15,19 +15,18 @@
       <button type="button" class="sk-chip-model" data-role="model-chip" aria-haspopup="listbox" aria-expanded="false" title="Change model">
         <svg class="sk-ico" data-role="model-glyph" aria-hidden="true"><use href="#r-claude-code"/></svg>
         <span class="name" data-role="model-name">Opus 5</span>
-        <span class="eff sk-tag" data-role="model-eff">High</span>
+        <span class="eff" data-role="model-eff">high</span>
         <span class="sk-dot" data-role="model-dot" aria-label="online"></span>
         <span class="lat" data-role="model-lat">124 ms</span>
         <svg class="sk-ico chev" aria-hidden="true"><use href="#i-chevron-down"/></svg>
       </button>
-      <button type="button" class="sk-len" aria-haspopup="menu" aria-expanded="false" aria-label="Answer length: Normal" title="Answer length: Normal">
-        <svg class="sk-ico" aria-hidden="true"><use href="#i-verbosity"/></svg>4
-      </button>
+      <button type="button" class="sk-len" aria-haspopup="menu" aria-expanded="false" aria-label="Answer length: Auto" title="Answer length: Auto">
+        <svg class="sk-ico" aria-hidden="true"><use href="#i-verbosity"/></svg></button>
       <span class="grow"></span>
       <button type="submit" class="sk-send" data-role="send" aria-label="Send">
         <svg class="sk-ico" aria-hidden="true"><use href="#i-send"/></svg>
       </button>
     </div>
   </div>
-  <div class="sk-hint"><span class="grow"></span><button type="button" class="clear" data-role="clear-link"><svg class="sk-ico" aria-hidden="true"><use href="#i-chat-clear"/></svg>Clear chat</button></div>
+  <div class="sk-hint"><button type="button" class="clear pg" role="switch" aria-checked="false"><svg class="sk-ico" aria-hidden="true"><use href="#i-summarize"/></svg>Page text off</button><span class="grow"></span><button type="button" class="clear"><svg class="sk-ico" aria-hidden="true"><use href="#i-copy"/></svg>Copy chat</button></div>
 </form>

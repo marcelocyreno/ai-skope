@@ -7,7 +7,12 @@
   <div class="sk-msg ai">
     <div class="sk-ai-head"><svg class="sk-ico" aria-hidden="true"><use href="#i-reticle"/></svg>AI Skope · Opus 5</div>
     <div class="sk-tool"><svg class="sk-ico sm" aria-hidden="true"><use href="#i-check"/></svg>Read <code>table.pg-table</code> · 7 rows</div>
-    <div class="sk-ai-body"><p>Not on its own. Growth caps at <strong>25M events / mo</strong>, so 40M puts you 15M over.</p></div><span class="sk-time" style="opacity:1">14:02</span>
+    <div class="sk-ai-body"><p>Not on its own. Growth caps at <strong>25M events / mo</strong>, so 40M puts you 15M over.</p>
+      <div class="sk-tbl"><table><thead><tr><th>Plan</th><th class="sk-r">Events</th></tr></thead><tbody><tr><td>Growth</td><td class="sk-r">25,000,000</td></tr><tr><td>Enterprise</td><td class="sk-r">Unlimited</td></tr></tbody></table></div>
+      <div class="sk-pre"><pre><code><span class="tk-c">// The overage, in millions.</span>
+<span class="tk-k">func</span> <span class="tk-f">Over</span>(p <span class="tk-t">Plan</span>) <span class="tk-k">int</span> {
+  <span class="tk-k">return</span> <span class="tk-n">40</span> - p.<span class="tk-f">Cap</span>(<span class="tk-s">"events"</span>)
+}</code></pre></div></div><span class="sk-time" style="opacity:1">14:02</span>
   </div>
   <div class="sk-msg ai">
     <div class="sk-ai-head"><svg class="sk-ico" aria-hidden="true"><use href="#i-reticle"/></svg>AI Skope · Opus 5</div>

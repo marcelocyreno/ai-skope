@@ -16,7 +16,7 @@
       viewChat: $("view-chat"), viewNotes: $("view-notes"), thread: $("thread"), empty: $("empty"),
       strip: $("strip"), stripModel: $("strip-model"), stripCount: $("strip-count"), stripSwitch: $("strip-switch"),
       composer: $("composer"), tray: $("tray"), input: $("input"), pickBtn: $("pick-btn"), selectBtn: $("select-btn"), send: $("send"),
-      scrim: $("scrim"), switcher: $("switcher"), filter: $("switcher-filter"), list: $("switcher-list"), manage: $("manage-providers"), srvLine: $("srv-line"), effortRow: $("effort-row"), stripVerb: $("strip-verb"), paletteSeg: $("palette-seg"), paletteName: $("palette-name"), addsrc: $("addsrc"), addsrcSeg: $("addsrc-seg"), addsrcBack: $("addsrc-back"), addsrcCancel: $("addsrc-cancel"), addsrcAdd: $("addsrc-add"), addServer: $("add-server-src"), addDirect: $("add-direct-src"), fileBtn: $("file-btn"), clearLink: $("clear-link"), options: $("options"), optionsClose: $("options-close"), optionsNav: $("options-nav"), optionsMain: $("options-main"), optionsAdd: $("options-add-source"), dialogScrim: $("dialog-scrim"), dialog: $("dialog"), filepick: $("filepick"), fileFilter: $("filepick-filter"), fileList: $("filepick-list"), manageFolders: $("manage-folders"),
+      scrim: $("scrim"), switcher: $("switcher"), filter: $("switcher-filter"), list: $("switcher-list"), manage: $("manage-providers"), srvLine: $("srv-line"), effortRow: $("effort-row"), stripVerb: $("strip-verb"), paletteSeg: $("palette-seg"), paletteName: $("palette-name"), addsrc: $("addsrc"), addsrcSeg: $("addsrc-seg"), addsrcBack: $("addsrc-back"), addsrcCancel: $("addsrc-cancel"), addsrcAdd: $("addsrc-add"), fileBtn: $("file-btn"), options: $("options"), optionsClose: $("options-close"), optionsNav: $("options-nav"), optionsMain: $("options-main"), optionsAdd: $("options-add-source"), dialogScrim: $("dialog-scrim"), dialog: $("dialog"), filepick: $("filepick"), fileFilter: $("filepick-filter"), fileList: $("filepick-list"), manageFolders: $("manage-folders"),
       notesList: $("notes-list"), noteNew: $("note-new"), noteInput: $("note-input"), notesCount: $("notes-count"),
     };
     const tabs = [...root.querySelectorAll("[data-tab]")];
@@ -44,18 +44,19 @@
 
     /* ---------- model source / switcher ----------
        Source "aiss": the local AI Skope Server drives coding agents (runtimes);
-       each runtime exposes its models; some runtimes share a provider registry
-       (pi / omp / opencode) and support an effort level.
+       each runtime exposes its models and may support an effort level.
        Source "keys": the extension calls providers directly with API keys. */
     const RUNTIMES = [
       { id: "claude-code", name: "Claude Code", glyph: "r-claude-code", effort: ["Low", "Medium", "High", "Max"], models: [
         { name: "Opus 5", lat: "124 ms", ctx: "1M ctx", status: "ok", def: true }, { name: "Sonnet 5", lat: "88 ms", ctx: "1M ctx", status: "ok" }, { name: "Haiku 4.5", lat: "41 ms", ctx: "200K ctx", status: "ok" } ] },
       { id: "codex", name: "Codex", glyph: "r-codex", effort: ["Low", "Medium", "High"], models: [
         { name: "GPT-5 Codex", lat: "230 ms", ctx: "400K ctx", status: "ok" }, { name: "GPT-5", lat: "210 ms", ctx: "400K ctx", status: "ok" } ] },
-      { id: "agents", name: "pi · omp · opencode", variants: ["pi", "omp", "opencode"], glyphs: { pi: "r-pi", omp: "r-omp", opencode: "r-opencode" }, effort: ["Low", "Medium", "High"], models: [
-        { provider: "z.ai", name: "GLM 5.3", lat: "310 ms", ctx: "200K ctx", status: "ok" }, { provider: "z.ai", name: "GLM 5.3 Flash", lat: "95 ms", ctx: "128K ctx", status: "ok" },
-        { provider: "fireworks.ai", name: "Kimi K2", lat: "180 ms", ctx: "256K ctx", status: "ok" }, { provider: "fireworks.ai", name: "DeepSeek V3.2", lat: "640 ms", ctx: "slow", status: "degraded" },
+      { id: "pi", name: "pi", glyph: "r-pi", effort: ["Low", "Medium", "High"], models: [
+        { provider: "z.ai", name: "GLM 5.3", lat: "310 ms", ctx: "200K ctx", status: "ok" }, { provider: "z.ai", name: "GLM 5.3 Flash", lat: "95 ms", ctx: "128K ctx", status: "ok" } ] },
+      { id: "omp", name: "omp", glyph: "r-omp", effort: ["Low", "Medium", "High"], models: [
         { provider: "ollama", name: "qwen3 8B", lat: "12 ms", ctx: "32K ctx", status: "ok", tag: "on device" } ] },
+      { id: "opencode", name: "opencode", glyph: "r-opencode", effort: ["Low", "Medium", "High"], models: [
+        { provider: "fireworks.ai", name: "Kimi K2", lat: "180 ms", ctx: "256K ctx", status: "ok" }, { provider: "fireworks.ai", name: "DeepSeek V3.2", lat: "640 ms", ctx: "slow", status: "degraded" } ] },
     ];
     const PROVIDERS = [
       { id: "anthropic", name: "Anthropic", glyph: "p-anthropic", models: [ { name: "Opus 5", lat: "124 ms", ctx: "1M ctx", status: "ok", def: true }, { name: "Sonnet 5", lat: "88 ms", ctx: "1M ctx", status: "ok" }, { name: "Haiku 4.5", lat: "41 ms", ctx: "200K ctx", status: "ok" } ] },
@@ -63,20 +64,19 @@
       { id: "google", name: "Google", glyph: "p-google", models: [ { name: "Gemini 2.5 Pro", lat: "170 ms", ctx: "1M ctx", status: "ok" } ] },
       { id: "local", name: "Local · Ollama", glyph: "p-local", models: [ { name: "qwen3 8B", lat: "12 ms", ctx: "32K ctx", status: "ok", tag: "on device" }, { name: "llama3.3 70B", lat: "—", ctx: "not running", status: "offline" } ] },
     ];
-    const sel = { source: "aiss", group: "claude-code", variant: "pi", model: "Opus 5", effort: "High" };
+    const sel = { source: "aiss", group: "claude-code", model: "Opus 5", effort: "High" };
     const groupsFor = (src) => (src === "aiss" ? RUNTIMES : PROVIDERS);
     const curGroup = () => groupsFor(sel.source).find((g) => g.id === sel.group);
     const curModel = () => { const g = curGroup(); return g && g.models.find((m) => m.name === sel.model); };
-    const glyphOf = (g) => (g.variants ? g.glyphs[sel.variant] : g.glyph);
     const dotCls = (st) => "sk-dot" + (st === "degraded" ? " is-degraded" : st === "offline" ? " is-offline" : "");
     function applySelection() {
       const g = curGroup(), m = curModel(); if (!g || !m) return;
       const eff = sel.source === "aiss" && g.effort ? sel.effort : null;
-      state.model = { name: m.name, glyph: glyphOf(g), status: m.status, lat: m.lat, label: eff ? `${m.name} · ${eff}` : m.name };
+      state.model = { name: m.name, glyph: g.glyph, status: m.status, lat: m.lat, label: eff ? `${m.name} · ${eff}` : m.name };
       el.glyph.querySelector("use").setAttribute("href", "#" + state.model.glyph);
-      el.mName.textContent = m.name; el.mLat.textContent = m.lat; el.mEff.hidden = !eff; el.mEff.textContent = eff || "";
+      el.mName.textContent = m.name; el.mLat.textContent = m.lat; el.mEff.hidden = !eff; el.mEff.textContent = (eff || "").toLowerCase();
       root.querySelectorAll(".sk-ai-head").forEach((h) => { h.lastChild.textContent = "AI Skope · " + m.name; });
-      const via = sel.source === "aiss" ? `${g.variants ? sel.variant : g.name} · ` : "";
+      const via = sel.source === "aiss" ? `${g.name} · ` : "";
       el.chip.title = `${via}${m.provider ? m.provider + " / " : ""}${m.name}${eff ? " · " + eff : ""}${sel.source === "aiss" ? " · via AI Skope Server" : " · API key"}`;
       setOffline(m.status === "offline");
     }
@@ -86,14 +86,14 @@
       el.srvLine.innerHTML = sel.source === "aiss"
         ? `<span class="sk-dot${state.offline ? " is-offline" : ""}"></span>localhost:7331 · ${state.offline ? "not reachable" : "connected"} · 5 runtimes · v0.3`
         : `<svg class="sk-ico" style="width:11px;height:11px" aria-hidden="true"><use href="#i-key"/></svg>3 providers · keys stored on this device`;
-      const groups = groupsFor(sel.source).map((g) => ({ g, models: g.models.filter((m) => !q || m.name.toLowerCase().includes(q) || (m.provider || "").includes(q) || g.name.toLowerCase().includes(q) || (g.variants || []).some((v) => v.includes(q))) })).filter((x) => x.models.length);
+      const groups = groupsFor(sel.source).map((g) => ({ g, models: g.models.filter((m) => !q || m.name.toLowerCase().includes(q) || (m.provider || "").includes(q) || g.name.toLowerCase().includes(q)) })).filter((x) => x.models.length);
       el.list.innerHTML = groups.length ? groups.map(({ g, models }) =>
-        `<div class="sk-group"><span>${ICON(glyphOf(g))}${esc(g.name)}</span>${g.variants ? `<span class="sk-seg mini" role="group" aria-label="Runtime">${g.variants.map((v) => `<button type="button" data-variant="${v}" aria-pressed="${v === sel.variant}">${v}</button>`).join("")}</span>` : ""}</div>` +
+        `<div class="sk-group"><span>${ICON(g.glyph)}${esc(g.name)}</span></div>` +
         models.map((m) => `<button type="button" class="sk-model${m.status === "offline" ? " is-off" : ""}" role="option" aria-checked="${g.id === sel.group && m.name === sel.model}" data-pick-group="${g.id}" data-pick-model="${esc(m.name)}"><span class="${dotCls(m.status)}"></span><span class="nm"><span>${m.provider ? `<span class="prov">${esc(m.provider)} /</span> ` : ""}${esc(m.name)}</span>${m.def ? '<span class="sk-tag">default</span>' : ""}${m.tag ? `<span class="sk-tag">${esc(m.tag)}</span>` : ""}</span><span class="meta">${esc(m.lat)} · ${esc(m.ctx)}</span>${ICON("i-check", "sk-ico chk")}</button>`).join("")
       ).join("") : `<div class="sk-hist-empty">Nothing matches "${esc(q)}".</div>`;
       const g = curGroup(), showEff = sel.source === "aiss" && g && g.effort;
       el.effortRow.hidden = !showEff;
-      if (showEff) el.effortRow.innerHTML = `<span>Effort<small>${esc(g.variants ? sel.variant : g.name)} · ${esc(sel.model)}</small></span><span class="sk-seg mini" role="group" aria-label="Effort">${g.effort.map((e) => `<button type="button" data-effort="${e}" aria-pressed="${e === sel.effort}">${e}</button>`).join("")}</span>`;
+      if (showEff) el.effortRow.innerHTML = `<span>Effort<small>${esc(g.name)} · ${esc(sel.model)}</small></span><span class="sk-seg mini" role="group" aria-label="Effort">${g.effort.map((e) => `<button type="button" data-effort="${e}" aria-pressed="${e === sel.effort}">${e}</button>`).join("")}</span>`;
     }
     function placeAbove(pop) {
       const pr = el.pane.getBoundingClientRect(), cr = el.composer.getBoundingClientRect();
@@ -134,13 +134,12 @@
     el.scrim.addEventListener("click", () => { openSwitcher(false); openFilePick(false); });
     el.filter.addEventListener("input", (e) => renderSwitcher(e.target.value));
     el.switcher.addEventListener("click", (e) => {
-      const src = e.target.closest("[data-source]"), v = e.target.closest("[data-variant]"), eff = e.target.closest("[data-effort]"), pick = e.target.closest("[data-pick-model]");
+      const src = e.target.closest("[data-source]"), eff = e.target.closest("[data-effort]"), pick = e.target.closest("[data-pick-model]");
       if (src) { if (src.dataset.source !== sel.source) { sel.source = src.dataset.source; const g = groupsFor(sel.source)[0]; sel.group = g.id; sel.model = (g.models.find((m) => m.def) || g.models[0]).name; applySelection(); } renderSwitcher(el.filter.value); }
-      else if (v) { sel.variant = v.dataset.variant; applySelection(); renderSwitcher(el.filter.value); }
       else if (eff) { sel.effort = eff.dataset.effort; applySelection(); renderSwitcher(el.filter.value); }
       else if (pick) { sel.group = pick.dataset.pickGroup; sel.model = pick.dataset.pickModel; applySelection(); openSwitcher(false); if (curModel().status !== "offline") toast(`Switched to <code>${esc(state.model.label)}</code>`); }
     });
-    el.manage.addEventListener("click", (e) => { e.preventDefault(); openSwitcher(false); openOptions(true, "providers"); });
+    el.manage.addEventListener("click", (e) => { e.preventDefault(); openSwitcher(false); openOptions(true, "models"); });
     el.stripSwitch.addEventListener("click", () => {
       if (sel.source === "aiss") { sel.source = "keys"; sel.group = "anthropic"; sel.model = "Opus 5"; applySelection(); toast("Using API keys until the server is back"); }
       else openSwitcher(true);
@@ -178,8 +177,6 @@
       openPanel(el.addsrc, true);
     }
     el.addsrcSeg.addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) openAddSource(b.dataset.view); });
-    if (el.addServer) el.addServer.addEventListener("click", () => openAddSource("provider"));
-    if (el.addDirect) el.addDirect.addEventListener("click", () => openAddSource("direct"));
     /* full settings page — an extension options tab, shown here as an overlay with a tab strip */
     function openOptions(open, section = "general") {
       el.options.hidden = !open; el.dialogScrim.hidden = true;
@@ -380,7 +377,7 @@
     el.input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); el.composer.requestSubmit(); } });
 
     /* ---------- empty / first run ---------- */
-    function showEmpty(on) { el.empty.hidden = !on; el.thread.hidden = on; el.newBtn.disabled = on; el.newBtn.style.opacity = on ? ".45" : ""; el.clearLink.disabled = on; }
+    function showEmpty(on) { el.empty.hidden = !on; el.thread.hidden = on; el.newBtn.disabled = on; el.newBtn.style.opacity = on ? ".45" : ""; }
 
     /* ---------- chats: new chat archives, history restores, delete undoes ---------- */
     const PAGE = { url: "northwind.example/pricing", host: "northwind.example", fav: "N", favBg: "" };
@@ -405,12 +402,11 @@
       chats.unshift({ id: nextId, title: firstText.length > 60 ? firstText.slice(0, 57) + "…" : firstText, url: PAGE.url, host: PAGE.host, fav: PAGE.fav, favBg: PAGE.favBg, model: state.model.name, glyph: state.model.glyph, count: 0, when: now(), html: "" });
       currentId = nextId++;
     }
-    function newChat(verb = "New chat") {
+    function newChat() {
       if (el.thread.hidden) return;
       saveCurrent(); lastArchived = currentId; currentId = null; clearThread(); showEmpty(true); openHistory(false);
-      toast(`${verb} — the last one is in ${ICON("i-history", "sk-ico sm")} History${lastArchived ? ` <button type="button" class="undo" data-undo-new>${ICON("i-undo", "sk-ico sm")}Undo</button>` : ""}`);
+      toast(`New chat — the last one is in ${ICON("i-history", "sk-ico sm")} History${lastArchived ? ` <button type="button" class="undo" data-undo-new>${ICON("i-undo", "sk-ico sm")}Undo</button>` : ""}`);
     }
-    el.clearLink.addEventListener("click", () => newChat("Chat cleared"));
     function openChat(id) {
       saveCurrent(); const c = chats.find((x) => x.id === id); if (!c) return;
       currentId = id; el.thread.innerHTML = c.html; showEmpty(false); openHistory(false); scrollBottom();
